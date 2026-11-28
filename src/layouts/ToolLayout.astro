@@ -1,0 +1,424 @@
+---
+import ChevronDown from '@lucide/astro/icons/chevron-down';
+import ChevronUp from '@lucide/astro/icons/chevron-up';
+import CircleQuestionMark from '@lucide/astro/icons/circle-question-mark';
+import PanelLeftClose from '@lucide/astro/icons/panel-left-close';
+import PanelLeftOpen from '@lucide/astro/icons/panel-left-open';
+import PanelRightClose from '@lucide/astro/icons/panel-right-close';
+import PanelRightOpen from '@lucide/astro/icons/panel-right-open';
+import X from '@lucide/astro/icons/x';
+import Logo from '../assets/luanti.svg';
+import Layout from './Layout.astro';
+
+export interface MobileTab {
+	id: string;
+	label: string;
+	icon?: typeof CircleQuestionMark;
+}
+
+export interface Breadcrumb {
+	label: string;
+	href?: string;
+}
+
+interface Props {
+	title: string;
+	subtitle?: string;
+	breadcrumbs?: Breadcrumb[];
+	mobileTabs: MobileTab[];
+	leftTitle?: string;
+	rightTitle?: string;
+	helpTitle?: string;
+}
+
+const {
+	title,
+	subtitle,
+	breadcrumbs = [],
+	mobileTabs,
+	leftTitle = 'Left panel',
+	rightTitle = 'Right panel',
+	helpTitle = 'Help',
+} = Astro.props;
+---
+
+<Layout title={title} fullScreen={true} hideNavbar={true}>
+	<!-- Top Toolbar -->
+	<header class="border-base-300 bg-base-100 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 lg:px-4">
+		<div class="flex min-w-0 items-center gap-2">
+			<button
+				type="button"
+				id="tool-toggle-left"
+				class="btn btn-ghost btn-sm btn-square hidden lg:inline-flex"
+				title={`Hide ${leftTitle.toLowerCase()}`}
+				aria-label={`Toggle ${leftTitle.toLowerCase()}`}
+				aria-expanded="true"
+			>
+				<span data-panel-icon="open"><PanelLeftClose size={18} aria-hidden="true" /></span>
+				<span data-panel-icon="closed" class="hidden"><PanelLeftOpen size={18} aria-hidden="true" /></span>
+			</button>
+			<a href="/" class="btn btn-ghost btn-sm btn-square" title="Luanti Workbench Home" aria-label="Luanti Workbench Home">
+				<Logo width={22} height={22} aria-hidden="true" />
+			</a>
+			<div class="min-w-0">
+				<div class="flex flex-wrap items-baseline gap-x-2">
+					{
+						breadcrumbs.length > 0 && (
+							<div class="breadcrumbs hidden py-0 text-xs sm:block">
+								<ul>
+									<li><a href="/">Workbench</a></li>
+									{breadcrumbs.map((b) => (
+										<li>{b.href ? <a href={b.href}>{b.label}</a> : b.label}</li>
+									))}
+								</ul>
+							</div>
+						)
+					}
+					<h1 class="truncate text-base font-bold sm:text-lg">{title}</h1>
+					{
+						subtitle && (
+							<p class="text-base-content/70 hidden truncate text-xs xl:block">
+								{subtitle}
+							</p>
+						)
+					}
+				</div>
+			</div>
+		</div>
+
+		<div class="flex items-center gap-1.5 sm:gap-2">
+			<slot name="toolbar-actions" />
+			<button
+				type="button"
+				id="tool-toggle-right"
+				class="btn btn-ghost btn-sm btn-square hidden lg:inline-flex"
+				title={`Hide ${rightTitle.toLowerCase()}`}
+				aria-label={`Toggle ${rightTitle.toLowerCase()}`}
+				aria-expanded="true"
+			>
+				<span data-panel-icon="open"><PanelRightClose size={18} aria-hidden="true" /></span>
+				<span data-panel-icon="closed" class="hidden"><PanelRightOpen size={18} aria-hidden="true" /></span>
+			</button>
+		</div>
+	</header>
+
+	<!-- Workspace Area -->
+	<div
+		id="tool-workspace"
+		data-left="open"
+		data-right="open"
+		data-sheet="half"
+		data-mobile-tab={mobileTabs[0]?.id ?? ''}
+		class="relative flex min-h-0 flex-1 overflow-hidden lg:grid lg:grid-cols-[23rem_1fr_23rem]"
+	>
+		<!-- Center Stage (DOM-first on mobile so it fills behind the bottom sheet; col-2 on desktop) -->
+		<div
+			id="tool-stage"
+			class="relative min-h-0 min-w-0 flex-1 overflow-hidden lg:col-start-2 lg:row-start-1"
+		>
+			<slot name="stage" />
+
+			<!-- Center Help Overlay -->
+			<div
+				id="tool-help-overlay"
+				class="bg-base-300/60 absolute inset-0 z-30 hidden items-center justify-center p-3 backdrop-blur-xs sm:p-6"
+				role="dialog"
+				aria-modal="false"
+				aria-labelledby="tool-help-heading"
+			>
+				<div class="card card-border bg-base-100 flex max-h-full w-full max-w-2xl flex-col shadow-xl">
+					<div class="border-base-300 flex items-center justify-between border-b px-4 py-3">
+						<h2 id="tool-help-heading" class="flex items-center gap-2 text-base font-bold">
+							<CircleQuestionMark size={18} aria-hidden="true" class="text-primary" />
+							{helpTitle}
+						</h2>
+						<button
+							type="button"
+							id="tool-help-close"
+							class="btn btn-ghost btn-sm btn-square"
+							aria-label="Close help"
+							title="Close help"
+						>
+							<X size={18} aria-hidden="true" />
+						</button>
+					</div>
+					<div class="overflow-y-auto p-4 text-sm">
+						<slot name="help" />
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- Mobile Bottom Sheet / Desktop Left + Right Sidebars Wrapper -->
+		<div
+			id="tool-sheet"
+			class="bg-base-100 border-base-300 absolute inset-x-0 bottom-0 z-20 flex flex-col rounded-t-2xl border-t shadow-2xl transition-[height] duration-200 ease-out lg:contents"
+		>
+			<!-- Mobile Sheet Drag Handle + Tab Bar -->
+			<div
+				id="tool-sheet-header"
+				class="border-base-300 bg-base-100 flex shrink-0 flex-col rounded-t-2xl border-b select-none lg:hidden"
+			>
+				<div
+					id="tool-sheet-handle"
+					class="flex cursor-grab touch-none items-center justify-between px-3 pt-2 pb-1 active:cursor-grabbing"
+				>
+					<span class="w-7"></span>
+					<span class="bg-base-content/25 h-1.5 w-10 rounded-full"></span>
+					<button
+						type="button"
+						id="tool-sheet-cycle"
+						class="btn btn-ghost btn-xs btn-square"
+						aria-label="Expand or collapse panel"
+						title="Expand or collapse panel"
+					>
+						<span data-sheet-chevron="up"><ChevronUp size={16} aria-hidden="true" /></span>
+						<span data-sheet-chevron="down" class="hidden"><ChevronDown size={16} aria-hidden="true" /></span>
+					</button>
+				</div>
+				<div role="tablist" aria-label="Editor panels" class="tabs tabs-box mx-2 mb-2 grid grid-flow-col">
+					{
+						mobileTabs.map((t, idx) => {
+							const Icon = t.icon;
+							return (
+								<button
+									type="button"
+									role="tab"
+									data-sheet-tab={t.id}
+									aria-selected={idx === 0 ? 'true' : 'false'}
+									class:list={['tab tab-sm gap-1.5', idx === 0 && 'tab-active']}
+								>
+									{Icon && <Icon size={14} aria-hidden="true" />}
+									<span class="truncate">{t.label}</span>
+								</button>
+							);
+						})
+					}
+				</div>
+			</div>
+
+			<!-- Scrollable Content on Mobile / Split Left & Right Columns on Desktop -->
+			<div
+				id="tool-sheet-body"
+				class="min-h-0 flex-1 overflow-y-auto p-3 lg:contents"
+			>
+				<aside
+					id="tool-left-panel"
+					aria-label={leftTitle}
+					class="border-base-300 bg-base-100 lg:col-start-1 lg:row-start-1 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:p-3"
+				>
+					<slot name="left-panel" />
+				</aside>
+				<aside
+					id="tool-right-panel"
+					aria-label={rightTitle}
+					class="border-base-300 bg-base-100 lg:col-start-3 lg:row-start-1 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:p-3"
+				>
+					<slot name="right-panel" />
+				</aside>
+			</div>
+		</div>
+	</div>
+
+	<slot />
+</Layout>
+
+<style is:global>
+	/* Desktop collapsible sidebars */
+	@media (width >= 64rem) {
+		#tool-workspace[data-left='closed'][data-right='open'] {
+			grid-template-columns: 0rem 1fr 23rem;
+		}
+		#tool-workspace[data-left='open'][data-right='closed'] {
+			grid-template-columns: 23rem 1fr 0rem;
+		}
+		#tool-workspace[data-left='closed'][data-right='closed'] {
+			grid-template-columns: 0rem 1fr 0rem;
+		}
+		#tool-workspace[data-left='closed'] #tool-left-panel {
+			display: none;
+		}
+		#tool-workspace[data-right='closed'] #tool-right-panel {
+			display: none;
+		}
+	}
+
+	/* Mobile bottom sheet heights and tab visibility */
+	@media (width < 64rem) {
+		#tool-workspace[data-sheet='collapsed'] #tool-sheet {
+			height: 5.25rem;
+		}
+		#tool-workspace[data-sheet='half'] #tool-sheet {
+			height: 46%;
+		}
+		#tool-workspace[data-sheet='full'] #tool-sheet {
+			height: 82%;
+		}
+		#tool-workspace[data-sheet='collapsed'] #tool-sheet-body {
+			display: none;
+		}
+		#tool-workspace [data-sheet-section] {
+			display: none;
+		}
+		#tool-workspace[data-mobile-tab='builder'] [data-sheet-section='builder'],
+		#tool-workspace[data-mobile-tab='advanced'] [data-sheet-section='advanced'],
+		#tool-workspace[data-mobile-tab='nodes'] [data-sheet-section='nodes'],
+		#tool-workspace[data-mobile-tab='output'] [data-sheet-section='output'],
+		#tool-workspace[data-mobile-tab='left'] [data-sheet-section='left'],
+		#tool-workspace[data-mobile-tab='right'] [data-sheet-section='right'] {
+			display: flex;
+		}
+		#tool-workspace[data-sheet='collapsed'] #inspect {
+			bottom: 5.75rem;
+		}
+		#tool-workspace[data-sheet='half'] #inspect {
+			bottom: calc(46% + 0.5rem);
+		}
+		#tool-workspace[data-sheet='full'] #inspect {
+			display: none;
+		}
+	}
+</style>
+
+<script>
+	const workspace = document.querySelector<HTMLElement>('#tool-workspace');
+	const sheet = document.querySelector<HTMLElement>('#tool-sheet');
+	const handle = document.querySelector<HTMLElement>('#tool-sheet-handle');
+	const cycleBtn = document.querySelector<HTMLButtonElement>('#tool-sheet-cycle');
+	const leftBtn = document.querySelector<HTMLButtonElement>('#tool-toggle-left');
+	const rightBtn = document.querySelector<HTMLButtonElement>('#tool-toggle-right');
+	const helpToggles = document.querySelectorAll<HTMLElement>('[data-tool-help-toggle]');
+	const helpClose = document.querySelector<HTMLButtonElement>('#tool-help-close');
+	const helpOverlay = document.querySelector<HTMLElement>('#tool-help-overlay');
+
+	if (workspace && sheet) {
+		// ---- Desktop collapsible panels ----
+		const togglePanel = (side: 'left' | 'right', btn: HTMLButtonElement | null) => {
+			if (!btn) return;
+			const isOpen = workspace.dataset[side] !== 'closed';
+			const next = isOpen ? 'closed' : 'open';
+			workspace.dataset[side] = next;
+			btn.setAttribute('aria-expanded', String(!isOpen));
+			btn.querySelector('[data-panel-icon="open"]')?.classList.toggle('hidden', isOpen);
+			btn.querySelector('[data-panel-icon="closed"]')?.classList.toggle('hidden', !isOpen);
+		};
+		leftBtn?.addEventListener('click', () => togglePanel('left', leftBtn));
+		rightBtn?.addEventListener('click', () => togglePanel('right', rightBtn));
+
+		// ---- Help overlay ----
+		const setHelp = (open: boolean) => {
+			if (!helpOverlay) return;
+			helpOverlay.classList.toggle('hidden', !open);
+			helpOverlay.classList.toggle('flex', open);
+			for (const t of helpToggles) {
+				t.setAttribute('aria-expanded', String(open));
+				t.classList.toggle('btn-active', open);
+			}
+		};
+		for (const t of helpToggles) {
+			t.addEventListener('click', () => {
+				const isOpen = helpOverlay && !helpOverlay.classList.contains('hidden');
+				setHelp(!isOpen);
+			});
+		}
+		helpClose?.addEventListener('click', () => setHelp(false));
+		helpOverlay?.addEventListener('click', (e) => {
+			if (e.target === helpOverlay) setHelp(false);
+		});
+		document.addEventListener('keydown', (e) => {
+			if (e.key === 'Escape' && helpOverlay && !helpOverlay.classList.contains('hidden')) {
+				setHelp(false);
+			}
+		});
+
+		// ---- Mobile bottom sheet state & drag ----
+		type SheetSnap = 'collapsed' | 'half' | 'full';
+		const setSheetSnap = (snap: SheetSnap) => {
+			sheet.style.height = '';
+			workspace.dataset.sheet = snap;
+			const isFull = snap === 'full';
+			cycleBtn?.querySelector('[data-sheet-chevron="up"]')?.classList.toggle('hidden', isFull);
+			cycleBtn?.querySelector('[data-sheet-chevron="down"]')?.classList.toggle('hidden', !isFull);
+			workspace.dispatchEvent(new CustomEvent('tool:sheet-change', { detail: { snap } }));
+		};
+
+		const selectMobileTab = (tabId: string, expandIfCollapsed = true) => {
+			workspace.dataset.mobileTab = tabId;
+			for (const btn of workspace.querySelectorAll<HTMLButtonElement>('[data-sheet-tab]')) {
+				const active = btn.dataset.sheetTab === tabId;
+				btn.classList.toggle('tab-active', active);
+				btn.setAttribute('aria-selected', String(active));
+			}
+			if (expandIfCollapsed && workspace.dataset.sheet === 'collapsed') {
+				setSheetSnap('half');
+			}
+			workspace.dispatchEvent(new CustomEvent('tool:tab-change', { detail: { tab: tabId } }));
+		};
+
+		for (const btn of workspace.querySelectorAll<HTMLButtonElement>('[data-sheet-tab]')) {
+			btn.addEventListener('click', () => {
+				const tabId = btn.dataset.sheetTab;
+				if (!tabId) return;
+				if (workspace.dataset.mobileTab === tabId && workspace.dataset.sheet !== 'collapsed') {
+					// Tapping the already-active tab toggles collapsed/half for quick canvas viewing
+					setSheetSnap(workspace.dataset.sheet === 'full' ? 'half' : 'collapsed');
+					return;
+				}
+				selectMobileTab(tabId, true);
+			});
+		}
+
+		// Allow tool scripts to programmatically switch mobile tabs
+		workspace.addEventListener('tool:set-tab', ((e: CustomEvent<{ tab: string }>) => {
+			if (e.detail?.tab) selectMobileTab(e.detail.tab, false);
+		}) as EventListener);
+
+		cycleBtn?.addEventListener('click', (e) => {
+			e.stopPropagation();
+			const cur = (workspace.dataset.sheet as SheetSnap) || 'half';
+			const next: SheetSnap = cur === 'collapsed' ? 'half' : cur === 'half' ? 'full' : 'collapsed';
+			setSheetSnap(next);
+		});
+
+		// Drag gesture on handle
+		let dragStartY = 0;
+		let dragStartH = 0;
+		let dragging = false;
+
+		handle?.addEventListener('pointerdown', (e) => {
+			if ((e.target as HTMLElement).closest('button')) return;
+			dragging = true;
+			dragStartY = e.clientY;
+			dragStartH = sheet.getBoundingClientRect().height;
+			sheet.style.transition = 'none';
+			handle.setPointerCapture(e.pointerId);
+		});
+
+		handle?.addEventListener('pointermove', (e) => {
+			if (!dragging) return;
+			const maxH = workspace.getBoundingClientRect().height;
+			const nextH = Math.min(Math.max(84, dragStartH + (dragStartY - e.clientY)), maxH * 0.9);
+			sheet.style.height = `${nextH}px`;
+		});
+
+		const finishDrag = (e: PointerEvent) => {
+			if (!dragging) return;
+			dragging = false;
+			sheet.style.transition = '';
+			const moved = Math.abs(e.clientY - dragStartY);
+			if (moved < 6) {
+				const cur = (workspace.dataset.sheet as SheetSnap) || 'half';
+				setSheetSnap(cur === 'collapsed' ? 'half' : cur === 'half' ? 'full' : 'collapsed');
+				return;
+			}
+			const maxH = workspace.getBoundingClientRect().height || 1;
+			const ratio = sheet.getBoundingClientRect().height / maxH;
+			if (ratio < 0.25) setSheetSnap('collapsed');
+			else if (ratio < 0.65) setSheetSnap('half');
+			else setSheetSnap('full');
+		};
+
+		handle?.addEventListener('pointerup', finishDrag);
+		handle?.addEventListener('pointercancel', finishDrag);
+	}
+</script>

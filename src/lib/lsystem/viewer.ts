@@ -47,6 +47,8 @@ export class TreeViewer {
 	private resizeObserver: ResizeObserver;
 	private frame = 0;
 	private needsRender = true;
+	/** Refit on resize until the user moves the camera */
+	private autoFit = false;
 
 	constructor(private container: HTMLElement) {
 		this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -68,6 +70,9 @@ export class TreeViewer {
 		this.controls.addEventListener('change', () => {
 			this.needsRender = true;
 		});
+		this.controls.addEventListener('start', () => {
+			this.autoFit = false;
+		});
 
 		this.scene.add(new THREE.HemisphereLight(0xffffff, 0x445544, 1.6));
 		const sun = new THREE.DirectionalLight(0xffffff, 1.4);
@@ -79,10 +84,13 @@ export class TreeViewer {
 			new THREE.MeshLambertMaterial({ color: 0x6b8f4e }),
 		);
 		this.ground.rotation.x = -Math.PI / 2;
+		// Hidden until the first setVoxels sizes it
+		this.ground.visible = false;
 		this.scene.add(this.ground);
 		this.grid = new THREE.GridHelper(1, 1, 0x000000, 0x000000);
 		(this.grid.material as THREE.Material).opacity = 0.15;
 		(this.grid.material as THREE.Material).transparent = true;
+		this.grid.visible = false;
 		this.scene.add(this.grid);
 
 		this.materials = Object.fromEntries(
@@ -177,6 +185,7 @@ export class TreeViewer {
 		const extent = Math.max(sizeX, sizeZ, 8) + 8;
 		this.ground.scale.set(extent, extent, 1);
 		this.ground.position.set(0, -0.001, 0);
+		this.ground.visible = true;
 		this.scene.remove(this.grid);
 		this.grid.dispose();
 		const cells = Math.ceil(extent) | 1;
@@ -190,26 +199,46 @@ export class TreeViewer {
 		this.needsRender = true;
 	}
 
-	/** Point the camera at the whole tree */
+	/** Point the camera at the whole tree, sized to fit the canvas */
 	fitView() {
 		if (!this.bounds) return;
 		const { min, max } = this.bounds;
-		const cx = (min[0] + max[0]) / 2;
-		const cy = (min[1] + max[1] + 1) / 2;
-		const cz = (min[2] + max[2]) / 2;
-		const radius = Math.max(
-			max[0] - min[0] + 1,
-			max[1] - min[1] + 1,
-			max[2] - min[2] + 1,
-			6,
+		const center = new THREE.Vector3(
+			(min[0] + max[0]) / 2,
+			(min[1] + max[1] + 1) / 2,
+			(min[2] + max[2]) / 2,
 		);
-		this.controls.target.set(cx, cy, cz);
-		this.camera.position.set(
-			cx + radius * 1.2,
-			cy + radius * 0.6,
-			cz + radius * 1.2,
-		);
+		const half = [0, 1, 2].map((i) => Math.max((max[i] - min[i] + 1) / 2, 3));
+
+		const toCam = new THREE.Vector3(1.2, 0.6, 1.2).normalize();
+		const right = new THREE.Vector3()
+			.crossVectors(this.camera.up, toCam)
+			.normalize();
+		const up = new THREE.Vector3().crossVectors(toCam, right);
+		const margin = 0.9;
+		const tanV =
+			Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * margin;
+		const tanH = tanV * this.camera.aspect;
+
+		// Smallest distance along toCam that keeps every box corner inside the frustum
+		let dist = 0;
+		const corner = new THREE.Vector3();
+		for (const sx of [-1, 1])
+			for (const sy of [-1, 1])
+				for (const sz of [-1, 1]) {
+					corner.set(sx * half[0], sy * half[1], sz * half[2]);
+					const depth = corner.dot(toCam);
+					dist = Math.max(
+						dist,
+						depth + Math.abs(corner.dot(right)) / tanH,
+						depth + Math.abs(corner.dot(up)) / tanV,
+					);
+				}
+
+		this.controls.target.copy(center);
+		this.camera.position.copy(center).addScaledVector(toCam, dist);
 		this.controls.update();
+		this.autoFit = true;
 		this.needsRender = true;
 	}
 
@@ -292,6 +321,7 @@ export class TreeViewer {
 		this.renderer.setSize(w, h, false);
 		this.camera.aspect = w / h;
 		this.camera.updateProjectionMatrix();
+		if (this.autoFit) this.fitView();
 		this.needsRender = true;
 	}
 

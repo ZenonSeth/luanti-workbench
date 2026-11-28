@@ -4,6 +4,8 @@ import Navbar from '../components/Navbar.astro';
 
 interface Props {
 	title?: string;
+	fullScreen?: boolean;
+	hideNavbar?: boolean;
 }
 
 const lastSegment = Astro.url.pathname.split('/').filter(Boolean).pop();
@@ -13,7 +15,11 @@ const derivedTitle = lastSegment
 			.replace(/\b\w/g, (c) => c.toUpperCase())
 	: 'Home';
 
-const { title = derivedTitle } = Astro.props;
+const {
+	title = derivedTitle,
+	fullScreen = false,
+	hideNavbar = false,
+} = Astro.props;
 ---
 
 <!doctype html>
@@ -32,9 +38,20 @@ const { title = derivedTitle } = Astro.props;
 			} catch {}
 		</script>
 	</head>
-	<body class="min-h-screen bg-base-100 text-base-content">
-		<Navbar />
-		<main class="container mx-auto px-4 py-6">
+	<body
+		class:list={[
+			'bg-base-100 text-base-content',
+			fullScreen ? 'flex h-dvh flex-col overflow-hidden' : 'min-h-screen',
+		]}
+	>
+		{!hideNavbar && <Navbar />}
+		<main
+			class:list={[
+				fullScreen
+					? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+					: 'container mx-auto px-4 py-6',
+			]}
+		>
 			<slot />
 		</main>
 	</body>
