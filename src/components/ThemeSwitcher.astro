@@ -1,0 +1,103 @@
+---
+import Check from '@lucide/astro/icons/check';
+import Contrast from '@lucide/astro/icons/contrast';
+import Moon from '@lucide/astro/icons/moon';
+import Sun from '@lucide/astro/icons/sun';
+
+interface Props {
+	/** Small button whose label hides on narrow screens, for tool pages */
+	compact?: boolean;
+}
+
+const { compact = false } = Astro.props;
+
+const options = [
+	{ value: 'light', label: 'Light', icon: Sun },
+	{ value: 'dark', label: 'Dark', icon: Moon },
+	{ value: 'system', label: 'System', icon: Contrast },
+] as const;
+---
+
+<div class="dropdown dropdown-end">
+	<div
+		tabindex="0"
+		role="button"
+		class:list={['btn', compact ? 'btn-sm gap-1.5' : 'btn-ghost gap-2', 'px-2 font-medium']}
+		title="Change theme"
+		aria-label="Change theme"
+		aria-haspopup="menu"
+	>
+		{
+			options.map(({ value, label, icon: Icon }) => (
+				<span data-theme-current={value} class:list={['hidden items-center', compact ? 'gap-1.5' : 'gap-2']}>
+					<Icon size={compact ? 16 : 20} aria-hidden="true" />
+					{compact ? <span class="hidden sm:inline">{label}</span> : label}
+				</span>
+			))
+		}
+	</div>
+	<ul
+		tabindex="-1"
+		role="menu"
+		class:list={[
+			'dropdown-content menu bg-base-100 rounded-box',
+			compact ? 'z-20' : 'z-10',
+			'mt-2 w-32 p-1 text-sm shadow-lg',
+		]}
+	>
+		{
+			options.map(({ value, label }) => (
+				<li role="none">
+					<button type="button" role="menuitemradio" aria-checked="false" data-theme-option={value} class="justify-between">
+						{label}
+						<Check size={14} aria-hidden="true" class="invisible" data-theme-check />
+					</button>
+				</li>
+			))
+		}
+	</ul>
+</div>
+
+<script>
+	const KEY = 'theme';
+	type Theme = 'system' | 'light' | 'dark';
+
+	function current(): Theme {
+		let stored: string | null = null;
+		try {
+			stored = sessionStorage.getItem(KEY);
+		} catch {}
+		return stored === 'light' || stored === 'dark' ? stored : 'system';
+	}
+
+	function apply(theme: Theme) {
+		const root = document.documentElement;
+		if (theme === 'system') root.removeAttribute('data-theme');
+		else root.setAttribute('data-theme', theme);
+
+		for (const el of document.querySelectorAll<HTMLElement>('[data-theme-current]')) {
+			const active = el.dataset.themeCurrent === theme;
+			el.classList.toggle('hidden', !active);
+			el.classList.toggle('flex', active);
+		}
+		for (const el of document.querySelectorAll<HTMLElement>('[data-theme-option]')) {
+			const active = el.dataset.themeOption === theme;
+			el.setAttribute('aria-checked', String(active));
+			el.querySelector('[data-theme-check]')?.classList.toggle('invisible', !active);
+		}
+	}
+
+	apply(current());
+
+	for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-theme-option]')) {
+		btn.addEventListener('click', () => {
+			const theme = btn.dataset.themeOption as Theme;
+			try {
+				if (theme === 'system') sessionStorage.removeItem(KEY);
+				else sessionStorage.setItem(KEY, theme);
+			} catch {}
+			apply(theme);
+			(document.activeElement as HTMLElement | null)?.blur();
+		});
+	}
+</script>

@@ -40,6 +40,13 @@ const {
 	rightTitle = 'Right panel',
 	helpTitle = 'Help',
 } = Astro.props;
+
+const sheetSectionCss = `@media (width < 64rem) {${mobileTabs
+	.map(
+		(t) =>
+			`#tool-workspace[data-mobile-tab='${t.id}'] [data-sheet-section='${t.id}'] { display: flex; }`,
+	)
+	.join('\n')}}`;
 ---
 
 <Layout title={title} fullScreen={true} hideNavbar={true}>
@@ -220,6 +227,7 @@ const {
 		</div>
 	</div>
 
+	<style is:inline set:html={sheetSectionCss} />
 	<slot />
 </Layout>
 
@@ -243,38 +251,29 @@ const {
 		}
 	}
 
+	/* Snapped sheet height; stage content can offset by it (0 on desktop) */
+	#tool-workspace {
+		--tool-sheet-h: 0px;
+	}
+
 	/* Mobile bottom sheet heights and tab visibility */
 	@media (width < 64rem) {
-		#tool-workspace[data-sheet='collapsed'] #tool-sheet {
-			height: 5.25rem;
+		#tool-workspace[data-sheet='collapsed'] {
+			--tool-sheet-h: 5.25rem;
 		}
-		#tool-workspace[data-sheet='half'] #tool-sheet {
-			height: 46%;
+		#tool-workspace[data-sheet='half'] {
+			--tool-sheet-h: 46%;
 		}
-		#tool-workspace[data-sheet='full'] #tool-sheet {
-			height: 82%;
+		#tool-workspace[data-sheet='full'] {
+			--tool-sheet-h: 82%;
+		}
+		#tool-workspace #tool-sheet {
+			height: var(--tool-sheet-h);
 		}
 		#tool-workspace[data-sheet='collapsed'] #tool-sheet-body {
 			display: none;
 		}
 		#tool-workspace [data-sheet-section] {
-			display: none;
-		}
-		#tool-workspace[data-mobile-tab='builder'] [data-sheet-section='builder'],
-		#tool-workspace[data-mobile-tab='advanced'] [data-sheet-section='advanced'],
-		#tool-workspace[data-mobile-tab='nodes'] [data-sheet-section='nodes'],
-		#tool-workspace[data-mobile-tab='output'] [data-sheet-section='output'],
-		#tool-workspace[data-mobile-tab='left'] [data-sheet-section='left'],
-		#tool-workspace[data-mobile-tab='right'] [data-sheet-section='right'] {
-			display: flex;
-		}
-		#tool-workspace[data-sheet='collapsed'] #inspect {
-			bottom: 5.75rem;
-		}
-		#tool-workspace[data-sheet='half'] #inspect {
-			bottom: calc(46% + 0.5rem);
-		}
-		#tool-workspace[data-sheet='full'] #inspect {
 			display: none;
 		}
 	}

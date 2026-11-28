@@ -1,9 +1,7 @@
 ---
 import Axe from '@lucide/astro/icons/axe';
-import Check from '@lucide/astro/icons/check';
 import CircleQuestionMark from '@lucide/astro/icons/circle-question-mark';
 import Code from '@lucide/astro/icons/code';
-import Contrast from '@lucide/astro/icons/contrast';
 import Copy from '@lucide/astro/icons/copy';
 import Dices from '@lucide/astro/icons/dices';
 import ExternalLink from '@lucide/astro/icons/external-link';
@@ -12,25 +10,18 @@ import FileInput from '@lucide/astro/icons/file-input';
 import GitFork from '@lucide/astro/icons/git-fork';
 import Link from '@lucide/astro/icons/link';
 import LocateFixed from '@lucide/astro/icons/locate-fixed';
-import Moon from '@lucide/astro/icons/moon';
 import Palette from '@lucide/astro/icons/palette';
 import Pencil from '@lucide/astro/icons/pencil';
 import Shrub from '@lucide/astro/icons/shrub';
 import SlidersHorizontal from '@lucide/astro/icons/sliders-horizontal';
-import Sun from '@lucide/astro/icons/sun';
 import TreeDeciduous from '@lucide/astro/icons/tree-deciduous';
 import TreePine from '@lucide/astro/icons/tree-pine';
+import ThemeSwitcher from '../../components/ThemeSwitcher.astro';
 import ToolLayout from '../../layouts/ToolLayout.astro';
 import { TEMPLATES } from '../../lib/lsystem/builder';
 import { EXAMPLES } from '../../lib/lsystem/examples';
 import { DEFAULT_TREEDEF } from '../../lib/lsystem/treedef';
 import { DEFAULT_COLORS } from '../../lib/lsystem/viewer';
-
-const themeOptions = [
-	{ value: 'light', label: 'Light', icon: Sun },
-	{ value: 'dark', label: 'Dark', icon: Moon },
-	{ value: 'system', label: 'System', icon: Contrast },
-] as const;
 
 const templateIcons = {
 	broadleaf: TreeDeciduous,
@@ -130,47 +121,7 @@ const mobileTabs = [
 			<button type="button" id="fit" class="btn btn-sm btn-square" title="Reset camera" aria-label="Reset camera">
 				<LocateFixed size={16} aria-hidden="true" />
 			</button>
-			<div class="dropdown dropdown-end">
-				<div
-					tabindex="0"
-					role="button"
-					class="btn btn-sm gap-1.5 px-2 font-medium"
-					title="Change theme"
-					aria-label="Change theme"
-					aria-haspopup="menu"
-				>
-					{
-						themeOptions.map(({ value, label, icon: Icon }) => (
-							<span data-theme-current={value} class="hidden items-center gap-1.5">
-								<Icon size={16} aria-hidden="true" />
-								<span class="hidden sm:inline">{label}</span>
-							</span>
-						))
-					}
-				</div>
-				<ul
-					tabindex="-1"
-					role="menu"
-					class="dropdown-content menu bg-base-100 rounded-box z-20 mt-2 w-32 p-1 text-sm shadow-lg"
-				>
-					{
-						themeOptions.map(({ value, label }) => (
-							<li role="none">
-								<button
-									type="button"
-									role="menuitemradio"
-									aria-checked="false"
-									data-theme-option={value}
-									class="justify-between"
-								>
-									{label}
-									<Check size={14} aria-hidden="true" class="invisible" data-theme-check />
-								</button>
-							</li>
-						))
-					}
-				</ul>
-			</div>
+			<ThemeSwitcher compact />
 		</div>
 		<div
 			id="inspect"
@@ -592,11 +543,14 @@ const mobileTabs = [
 		#viewer {
 			transition: bottom 200ms ease-out;
 		}
-		#tool-workspace[data-sheet='collapsed'] #viewer {
-			bottom: 5.25rem;
+		#tool-workspace:not([data-sheet='full']) #viewer {
+			bottom: var(--tool-sheet-h);
 		}
-		#tool-workspace[data-sheet='half'] #viewer {
-			bottom: 46%;
+		#tool-workspace:not([data-sheet='full']) #inspect {
+			bottom: calc(var(--tool-sheet-h) + 0.5rem);
+		}
+		#tool-workspace[data-sheet='full'] #inspect {
+			display: none;
 		}
 	}
 	/* A textarea over a backdrop that mirrors its text, so characters can be
@@ -1408,50 +1362,6 @@ const mobileTabs = [
 		update();
 	});
 	$('#fit').addEventListener('click', () => viewer.fitView());
-
-	// ---- theme switcher ----------------------------------------------------------
-
-	const THEME_KEY = 'theme';
-	type Theme = 'system' | 'light' | 'dark';
-
-	function currentTheme(): Theme {
-		let stored: string | null = null;
-		try {
-			stored = sessionStorage.getItem(THEME_KEY);
-		} catch {}
-		return stored === 'light' || stored === 'dark' ? stored : 'system';
-	}
-
-	function applyTheme(theme: Theme) {
-		const root = document.documentElement;
-		if (theme === 'system') root.removeAttribute('data-theme');
-		else root.setAttribute('data-theme', theme);
-
-		for (const el of $$('[data-theme-current]')) {
-			const active = el.dataset.themeCurrent === theme;
-			el.classList.toggle('hidden', !active);
-			el.classList.toggle('flex', active);
-		}
-		for (const el of $$('[data-theme-option]')) {
-			const active = el.dataset.themeOption === theme;
-			el.setAttribute('aria-checked', String(active));
-			el.querySelector('[data-theme-check]')?.classList.toggle('invisible', !active);
-		}
-	}
-
-	applyTheme(currentTheme());
-
-	for (const btn of $$<HTMLButtonElement>('[data-theme-option]')) {
-		btn.addEventListener('click', () => {
-			const theme = btn.dataset.themeOption as Theme;
-			try {
-				if (theme === 'system') sessionStorage.removeItem(THEME_KEY);
-				else sessionStorage.setItem(THEME_KEY, theme);
-			} catch {}
-			applyTheme(theme);
-			(document.activeElement as HTMLElement | null)?.blur();
-		});
-	}
 
 	/** Load hand-written rules (an example or an import) as Custom */
 	function loadCustom(def: TreeDef) {
