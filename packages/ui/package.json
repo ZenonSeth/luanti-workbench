@@ -1,0 +1,20 @@
+{
+	"name": "@workbench/ui",
+	"private": true,
+	"type": "module",
+	"description": "Shared site chrome: page layouts, navbar, theme switcher and global styles",
+	"exports": {
+		"./Layout.astro": "./src/Layout.astro",
+		"./ToolLayout.astro": "./src/ToolLayout.astro",
+		"./Navbar.astro": "./src/Navbar.astro",
+		"./ThemeSwitcher.astro": "./src/ThemeSwitcher.astro",
+		"./global.css": "./src/global.css",
+		"./assets/*": "./src/assets/*"
+	},
+	"peerDependencies": {
+		"@lucide/astro": "^1.77.0",
+		"astro": "^7.4.13",
+		"daisyui": "^5.8.2",
+		"tailwindcss": "^4.3.5"
+	}
+}
