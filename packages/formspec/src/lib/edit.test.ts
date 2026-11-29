@@ -221,7 +221,7 @@ describe('elementEdit and moveElementEdit', () => {
 	const src =
 		'formspec_version[6]\nsize[8,6]\nbutton[1,1;2,1;a;A]\nlabel[1,3;Hello]\nbutton_exit[1,4;2,1;q;Quit]';
 
-	it('replaces one element in place', () => {
+	it('replaces one element in place or removes it when null', () => {
 		const e = elementEdit(
 			src,
 			parseFormspec(src),
@@ -231,6 +231,11 @@ describe('elementEdit and moveElementEdit', () => {
 		if (!e) throw new Error('no edit');
 		expect(applyEdit(src, e)).toBe(
 			'formspec_version[6]\nsize[8,6]\nbutton[1,1;2,1;a;A]\nlabel[1,3;2,1;Area label]\nbutton_exit[1,4;2,1;q;Quit]',
+		);
+		const del = elementEdit(src, parseFormspec(src), 1, null);
+		if (!del) throw new Error('no delete edit');
+		expect(applyEdit(src, del)).toBe(
+			'formspec_version[6]\nsize[8,6]\nbutton[1,1;2,1;a;A]\nbutton_exit[1,4;2,1;q;Quit]',
 		);
 	});
 

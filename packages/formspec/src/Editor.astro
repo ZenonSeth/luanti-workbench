@@ -6,6 +6,7 @@ import ChevronUp from '@lucide/astro/icons/chevron-up';
 import Code from '@lucide/astro/icons/code';
 import Monitor from '@lucide/astro/icons/monitor';
 import Plus from '@lucide/astro/icons/plus';
+import X from '@lucide/astro/icons/x';
 import ThemeSwitcher from '@workbench/ui/ThemeSwitcher.astro';
 import ToolLayout from '@workbench/ui/ToolLayout.astro';
 import { ELEMENT_DEFAULTS } from './lib/edit';
@@ -334,53 +335,71 @@ const SAMPLE = [
 			<fieldset class="fieldset bg-base-200 rounded-box p-3.5">
 				<legend class="fieldset-legend">Elements</legend>
 				<p id="elements-empty" class="text-base-content/60 text-xs">No elements in formspec.</p>
-				<ul id="elements-list" class="flex max-h-64 flex-col gap-1.5 overflow-y-auto empty:hidden"></ul>
+				<ul id="elements-list" class="flex h-64 min-h-24 resize-y flex-col gap-1.5 overflow-y-auto empty:hidden"></ul>
 				<template id="element-row-tpl">
-					<li class="flex items-center gap-1">
+					<li class="flex">
 						<button
 							type="button"
 							data-select
-							class="btn btn-sm flex-1 justify-start gap-2 overflow-hidden text-sm font-normal"
+							class="btn btn-sm btn-ghost bg-base-100 flex-1 justify-start gap-2 overflow-hidden border text-sm font-normal"
 						>
 							<span data-el-type class="badge badge-sm shrink-0 font-mono"></span>
 							<span data-el-summary class="truncate"></span>
 						</button>
-						<button
-							type="button"
-							data-move="-1"
-							class="btn btn-ghost btn-sm btn-square"
-							title="Move up"
-							aria-label="Move up"
-						>
-							<ChevronUp size={16} aria-hidden="true" />
-						</button>
-						<button
-							type="button"
-							data-move="1"
-							class="btn btn-ghost btn-sm btn-square"
-							title="Move down"
-							aria-label="Move down"
-						>
-							<ChevronDown size={16} aria-hidden="true" />
-						</button>
 					</li>
 				</template>
-				<details id="add-element-menu" class="dropdown mt-1 w-full">
-					<summary class="btn btn-sm btn-outline border-base-300 bg-base-100 w-full gap-1.5 font-normal">
-						<Plus size={16} aria-hidden="true" /> Add element
-					</summary>
-					<ul class="menu dropdown-content bg-base-100 rounded-box border-base-300 z-10 mt-1 w-full border p-1 shadow-lg">
-						{
-							ELEMENT_DEFAULTS.map((d) => (
-								<li>
-									<button type="button" data-add-element={d.key} class="font-mono text-sm">
-										{d.label}
-									</button>
-								</li>
-							))
-						}
-					</ul>
-				</details>
+				<div class="mt-1 flex items-center gap-1">
+					<details id="add-element-menu" class="dropdown">
+						<summary
+							class="btn btn-sm btn-square btn-outline border-base-300 bg-base-100"
+							title="Add element"
+							aria-label="Add element"
+						>
+							<Plus size={16} aria-hidden="true" />
+						</summary>
+						<ul class="menu dropdown-content bg-base-100 rounded-box border-base-300 z-10 mt-1 w-44 border p-1 shadow-lg">
+							{
+								ELEMENT_DEFAULTS.map((d) => (
+									<li>
+										<button type="button" data-add-element={d.key} class="font-mono text-sm">
+											{d.label}
+										</button>
+									</li>
+								))
+							}
+						</ul>
+					</details>
+					<button
+						type="button"
+						id="move-element-up"
+						class="btn btn-sm btn-square btn-outline border-base-300 bg-base-100"
+						title="Move up"
+						aria-label="Move up"
+						disabled
+					>
+						<ChevronUp size={16} aria-hidden="true" />
+					</button>
+					<button
+						type="button"
+						id="move-element-down"
+						class="btn btn-sm btn-square btn-outline border-base-300 bg-base-100"
+						title="Move down"
+						aria-label="Move down"
+						disabled
+					>
+						<ChevronDown size={16} aria-hidden="true" />
+					</button>
+					<button
+						type="button"
+						id="delete-element"
+						class="btn btn-sm btn-square btn-outline border-base-300 bg-base-100"
+						title="Delete element"
+						aria-label="Delete element"
+						disabled
+					>
+						<X size={16} aria-hidden="true" />
+					</button>
+				</div>
 			</fieldset>
 
 			<fieldset class="fieldset bg-base-200 rounded-box p-3.5">
@@ -587,6 +606,9 @@ const SAMPLE = [
 	const elementsEmpty = $('#elements-empty');
 	const elementRowTpl = $<HTMLTemplateElement>('#element-row-tpl');
 	const addElementMenu = $<HTMLDetailsElement>('#add-element-menu');
+	const moveElementUpBtn = $<HTMLButtonElement>('#move-element-up');
+	const moveElementDownBtn = $<HTMLButtonElement>('#move-element-down');
+	const deleteElementBtn = $<HTMLButtonElement>('#delete-element');
 	const elementProps = $<HTMLFormElement>('#element-props');
 	const propsEmpty = $('#props-empty');
 	const propsRaw = $('#props-raw');
@@ -1080,6 +1102,24 @@ const SAMPLE = [
 		select(to, true);
 	}
 
+	function moveSelectedElement(delta: -1 | 1) {
+		if (selected === null) return;
+		const indices = listedIndices();
+		const pos = indices.indexOf(selected);
+		const target = indices[pos + delta];
+		if (pos === -1 || target === undefined) return;
+		moveElement(selected, target);
+	}
+
+	function deleteSelectedElement() {
+		if (selected === null) return;
+		const indices = listedIndices();
+		if (!indices.includes(selected)) return;
+		const edit = elementEdit(source.value, parsed, selected, null);
+		if (!edit) return;
+		replaceSource(edit, true);
+	}
+
 	function addElement(key: string) {
 		const def = ELEMENT_DEFAULTS.find((d) => d.key === key);
 		if (!def) return;
@@ -1097,33 +1137,32 @@ const SAMPLE = [
 			addElementMenu.open = false;
 		}
 	});
+	moveElementUpBtn.addEventListener('click', () => moveSelectedElement(-1));
+	moveElementDownBtn.addEventListener('click', () => moveSelectedElement(1));
+	deleteElementBtn.addEventListener('click', deleteSelectedElement);
 
 	function renderElementsList(reveal = false) {
 		const indices = listedIndices();
 		elementsEmpty.classList.toggle('hidden', indices.length > 0);
 		let selectedRow: HTMLElement | null = null;
-		const rows = indices.map((idx, pos) => {
+		const rows = indices.map((idx) => {
 			const el = parsed.formspec.elements[idx];
 			const row = elementRowTpl.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
 			const selectBtn = row.querySelector<HTMLButtonElement>('[data-select]')!;
-			const upBtn = row.querySelector<HTMLButtonElement>('[data-move="-1"]')!;
-			const downBtn = row.querySelector<HTMLButtonElement>('[data-move="1"]')!;
 			const isSelected = idx === selected;
-			selectBtn.classList.toggle('btn-soft', isSelected);
-			selectBtn.classList.toggle('btn-primary', isSelected);
-			selectBtn.classList.toggle('btn-ghost', !isSelected);
-			selectBtn.classList.toggle('bg-base-100', !isSelected);
+			selectBtn.classList.toggle('border-primary', isSelected);
+			selectBtn.classList.toggle('border-transparent', !isSelected);
 			row.querySelector('[data-el-type]')!.textContent = el.type === 'raw' ? el.name : el.type;
 			row.querySelector('[data-el-summary]')!.textContent = elementSummary(el);
 			selectBtn.addEventListener('click', () => select(idx, true));
-			upBtn.disabled = pos === 0;
-			downBtn.disabled = pos === indices.length - 1;
-			upBtn.addEventListener('click', () => moveElement(idx, indices[pos - 1]));
-			downBtn.addEventListener('click', () => moveElement(idx, indices[pos + 1]));
 			if (isSelected) selectedRow = row;
 			return row;
 		});
 		elementsList.replaceChildren(...rows);
+		const selectedPos = selected === null ? -1 : indices.indexOf(selected);
+		moveElementUpBtn.disabled = selectedPos <= 0;
+		moveElementDownBtn.disabled = selectedPos === -1 || selectedPos >= indices.length - 1;
+		deleteElementBtn.disabled = selectedPos === -1;
 		if (reveal && selectedRow) (selectedRow as HTMLElement).scrollIntoView({ block: 'nearest' });
 	}
 

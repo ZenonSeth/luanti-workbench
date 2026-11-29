@@ -205,15 +205,16 @@ export function bgcolorEdit(
 	);
 }
 
-/** Replaces the element at `index` in result.formspec.elements with `text` */
+/** Replaces the element at `index` in result.formspec.elements with `text`, or removes it when null */
 export function elementEdit(
 	source: string,
 	result: ParseResult,
 	index: number,
-	text: string,
+	text: string | null,
 ): SourceEdit | null {
 	const range = result.ranges[index];
 	if (!range) return null;
+	if (text === null) return removal(source, range);
 	return { ...elementRange(source, range), text };
 }
 
