@@ -133,8 +133,9 @@ const SAMPLE = [
 			<h3 class="mb-1 text-sm font-semibold">Editing</h3>
 			<p class="text-base-content/75">
 				With Edit on, click an element to select it (its text is marked in the source), drag it to move it, or drag the
-				chevron handles on a sized element to resize it. Labels are grabbed by their text, area labels by their area.
-				Positions and sizes snap to 0.1 units, or 0.01 with Alt held, and Ctrl+Z in the source undoes a whole drag.
+				chevron handles on a sized element to resize it. When nothing is selected, handles outside the form resize
+				<code>size[]</code>. Labels are grabbed by their text, area labels by their area. Positions and sizes snap to
+				0.1 units, or 0.01 with Alt held, and Ctrl+Z in the source undoes a whole drag.
 			</p>
 		</div>
 		<div>
@@ -940,6 +941,8 @@ const SAMPLE = [
 		elementEdit,
 		elementName,
 		elementRange,
+		type FormSize,
+		formResizeSides,
 		geomRange,
 		groupEdit,
 		headerEdit,
@@ -949,6 +952,7 @@ const SAMPLE = [
 		positionRange,
 		type ResizeSide,
 		resizeBox,
+		resizeFormSize,
 		selectionBlock,
 		type SourceEdit,
 		snap,
@@ -1210,6 +1214,18 @@ const SAMPLE = [
 		cur: BoxGeom;
 		moved: boolean;
 	} | null = null;
+	let formDrag: {
+		pointerId: number;
+		startX: number;
+		startY: number;
+		side: ResizeSide;
+		startImgsize: number;
+		start: FormSize;
+		cur: FormSize;
+		fixed: boolean;
+		moved: boolean;
+	} | null = null;
+	const formAnchor = () => parsed.formspec.header.anchor ?? DEFAULT_ANCHOR;
 
 	const canvasScale = () => {
 		const cssWidth = canvas.getBoundingClientRect().width;
@@ -1253,15 +1269,36 @@ const SAMPLE = [
 		}
 	}
 
+	function formHandleCenter(r: Rect, side: ResizeSide): { x: number; y: number } {
+		const s = canvasScale();
+		const out = 12.5 * s;
+		const pad = 10.5 * s;
+		const c = handleCenter(r, side);
+		const x = side === 'e' ? c.x + out : side === 'w' ? c.x - out : c.x;
+		const y = side === 's' ? c.y + out : side === 'n' ? c.y - out : c.y;
+		return {
+			x: Math.min(Math.max(pad, canvas.width - pad), Math.max(pad, x)),
+			y: Math.min(Math.max(pad, canvas.height - pad), Math.max(pad, y)),
+		};
+	}
+
 	function handleAt(x: number, y: number): ResizeSide | null {
-		if (selected === null || multi || !hasSize(shownFormspec().elements[selected])) return null;
-		const box = editBox(layout, selected);
+		let box: Rect | null = null;
+		let sides: readonly ResizeSide[] = RESIZE_SIDES;
+		let outside = false;
+		if (selected === null && !multi) {
+			box = layout.form;
+			sides = formResizeSides(formAnchor());
+			outside = true;
+		} else if (selected !== null && !multi && hasSize(shownFormspec().elements[selected])) {
+			box = editBox(layout, selected);
+		}
 		if (!box) return null;
 		const hitR = 11 * canvasScale();
 		let best: ResizeSide | null = null;
 		let bestDist = hitR;
-		for (const side of RESIZE_SIDES) {
-			const c = handleCenter(box, side);
+		for (const side of sides) {
+			const c = outside ? formHandleCenter(box, side) : handleCenter(box, side);
 			const d = Math.hypot(x - c.x, y - c.y);
 			if (d <= bestDist) {
 				bestDist = d;
@@ -1281,7 +1318,7 @@ const SAMPLE = [
 		ctx.restore();
 	}
 
-	function drawResizeHandles(r: Rect) {
+	function drawResizeHandles(r: Rect, sides: readonly ResizeSide[] = RESIZE_SIDES, outside = false) {
 		const s = canvasScale();
 		const radius = 8.5 * s;
 		const chev = 3 * s;
@@ -1289,9 +1326,9 @@ const SAMPLE = [
 		const fill = style.getPropertyValue('--color-primary').trim() || '#6366f1';
 		const fg = style.getPropertyValue('--color-primary-content').trim() || '#ffffff';
 		ctx.save();
-		for (const side of RESIZE_SIDES) {
-			const { x, y } = handleCenter(r, side);
-			const active = drag?.side === side || (!drag && hoveredHandle === side);
+		for (const side of sides) {
+			const { x, y } = outside ? formHandleCenter(r, side) : handleCenter(r, side);
+			const active = drag?.side === side || formDrag?.side === side || (!drag && !formDrag && hoveredHandle === side);
 			const rad = active ? radius * 1.12 : radius;
 			ctx.beginPath();
 			ctx.arc(x, y, rad, 0, Math.PI * 2);
@@ -1408,11 +1445,25 @@ const SAMPLE = [
 		if (selectedBox && selected !== null && hasSize(shownFormspec().elements[selected])) {
 			drawResizeHandles(selectedBox);
 		}
+		if (selected === null && !multi) {
+			if (formDrag) outline(layout.form, '#ffffff', false);
+			else if (hoveredHandle !== null) outline(layout.form, 'rgba(255, 255, 255, 0.7)', true);
+			drawResizeHandles(layout.form, formResizeSides(formAnchor()), true);
+		}
 	}
 
-	/** The parsed formspec, with the dragged element at its dragged position or size */
+	/** The parsed formspec, with the dragged element or form size at its dragged geometry */
 	function shownFormspec(): Formspec {
 		const fs = parsed.formspec;
+		if (formDrag) {
+			return {
+				...fs,
+				header: {
+					...fs.header,
+					size: { w: formDrag.cur.w, h: formDrag.cur.h, fixed: formDrag.fixed },
+				},
+			};
+		}
 		if (!drag) return fs;
 		const elements = fs.elements.slice();
 		const el = elements[drag.i];
@@ -1433,6 +1484,7 @@ const SAMPLE = [
 			scroll: editMode.checked ? undefined : scrollPositions,
 		});
 		draw();
+		updateStats();
 	}
 
 	// ---- source field and its mark -----------------------------------------------
@@ -2311,7 +2363,7 @@ const SAMPLE = [
 	}
 
 	function setEditHover(i: number | null, handle: ResizeSide | null) {
-		const activeSide = drag?.side ?? handle;
+		const activeSide = drag?.side ?? formDrag?.side ?? handle;
 		canvas.style.cursor = activeSide ? sideCursor(activeSide) : drag || i !== null ? 'move' : '';
 		if (i === editHovered && handle === hoveredHandle) return;
 		editHovered = i;
@@ -2329,6 +2381,31 @@ const SAMPLE = [
 	function editDown(e: PointerEvent) {
 		const p = canvasPoint(e);
 		const handle = handleAt(p.x, p.y);
+		if (handle && selected === null && !multi) {
+			const existing = parsed.formspec.header.size;
+			const startImgsize = layout.imgsize || 1;
+			const start: FormSize = existing
+				? { w: existing.w, h: existing.h }
+				: {
+						w: (layout.form.x2 - layout.form.x1) / startImgsize,
+						h: (layout.form.y2 - layout.form.y1) / startImgsize,
+					};
+			const fixed = existing?.fixed ?? false;
+			canvas.setPointerCapture(e.pointerId);
+			formDrag = {
+				pointerId: e.pointerId,
+				startX: p.x,
+				startY: p.y,
+				side: handle,
+				startImgsize,
+				start,
+				cur: { ...start },
+				fixed,
+				moved: false,
+			};
+			setEditHover(null, handle);
+			return;
+		}
 		if (handle && selected !== null) {
 			const el = parsed.formspec.elements[selected];
 			const geom = geomOf(el);
@@ -2396,6 +2473,27 @@ const SAMPLE = [
 	}
 
 	function editMove(e: PointerEvent) {
+		if (formDrag && e.pointerId === formDrag.pointerId) {
+			const p = canvasPoint(e);
+			const dx = p.x - formDrag.startX;
+			const dy = p.y - formDrag.startY;
+			const slack = 3 * canvasScale();
+			if (!formDrag.moved && Math.hypot(dx, dy) < slack) return;
+			formDrag.moved = true;
+			const step = e.altKey ? 0.01 : 0.1;
+			const next = resizeFormSize(
+				formDrag.start,
+				formDrag.side,
+				dx / formDrag.startImgsize,
+				dy / formDrag.startImgsize,
+				formAnchor(),
+				step,
+			);
+			if (next.w === formDrag.cur.w && next.h === formDrag.cur.h) return;
+			formDrag.cur = next;
+			relayout();
+			return;
+		}
 		if (!drag || e.pointerId !== drag.pointerId) {
 			const p = canvasPoint(e);
 			const handle = handleAt(p.x, p.y);
@@ -2431,6 +2529,29 @@ const SAMPLE = [
 	}
 
 	function editUp(e: PointerEvent, cancelled: boolean) {
+		if (formDrag && e.pointerId === formDrag.pointerId) {
+			const { start, cur, fixed, moved } = formDrag;
+			formDrag = null;
+			const changed = cur.w !== start.w || cur.h !== start.h;
+			if (!cancelled && moved && changed) {
+				const text = serializeHeaderElement('size', {
+					...parsed.formspec.header,
+					size: { w: cur.w, h: cur.h, fixed },
+				});
+				const edit = headerEdit(source.value, parsed, 'size', text);
+				if (edit) replaceSource(edit, canFocusSource(e));
+			} else {
+				relayout();
+			}
+			const p = canvasPoint(e);
+			if (e.pointerType === 'mouse') {
+				const handle = handleAt(p.x, p.y);
+				setEditHover(handle ? selected : editElementAt(layout, p.x, p.y, assoc.hidden), handle);
+			} else {
+				setEditHover(null, null);
+			}
+			return;
+		}
 		if (!drag || e.pointerId !== drag.pointerId) return;
 		const { i, side, start, cur, moved } = drag;
 		drag = null;
@@ -2493,7 +2614,7 @@ const SAMPLE = [
 	});
 	canvas.addEventListener('pointerleave', () => {
 		if (editMode.checked) {
-			if (!drag) setEditHover(null, null);
+			if (!drag && !formDrag) setEditHover(null, null);
 		} else setPreviewPointer(null, pressed, null);
 	});
 	canvas.addEventListener('pointerdown', (e) => {
@@ -2597,6 +2718,7 @@ const SAMPLE = [
 		editHovered = null;
 		hoveredHandle = null;
 		drag = null;
+		formDrag = null;
 		if (parsed) {
 			relayout();
 			select(null, false);
@@ -2614,7 +2736,10 @@ const SAMPLE = [
 		}
 		fit();
 		relayout();
-		const { form, imgsize, font } = layout;
+	}
+
+	function updateStats() {
+		const { screen, form, imgsize, font } = layout;
 		stats.textContent = [
 			`window ${screen.width}×${screen.height}`,
 			`imgsize ${imgsize} px · font ${font.size} px`,
@@ -2646,6 +2771,7 @@ const SAMPLE = [
 		editHovered = null;
 		hoveredHandle = null;
 		drag = null;
+		formDrag = null;
 		renderMark();
 		fitSource();
 		renderDiagnostics([...parsed.diagnostics, ...validateFormspec(parsed)]);

@@ -10,6 +10,7 @@ import {
 	ELEMENT_DEFAULTS,
 	elementEdit,
 	elementRange,
+	formResizeSides,
 	geomRange,
 	groupEdit,
 	headerEdit,
@@ -20,6 +21,7 @@ import {
 	moveStepEdit,
 	positionRange,
 	resizeBox,
+	resizeFormSize,
 	selectionBlock,
 	siblingBlock,
 	snap,
@@ -141,6 +143,89 @@ describe('resizeBox', () => {
 			y: 2.9,
 			w: 3,
 			h: 0.1,
+		});
+	});
+});
+
+describe('formResizeSides', () => {
+	it('omits sides pinned by anchor', () => {
+		expect(formResizeSides({ x: 0.5, y: 0.5 })).toEqual(['n', 'e', 's', 'w']);
+		expect(formResizeSides({ x: 0, y: 0 })).toEqual(['e', 's']);
+		expect(formResizeSides({ x: 1, y: 1 })).toEqual(['n', 'w']);
+		expect(formResizeSides({ x: 0, y: 0.5 })).toEqual(['n', 'e', 's']);
+	});
+});
+
+describe('resizeFormSize', () => {
+	const size = { w: 8, h: 6 };
+	const fmt = (s: typeof size) => ({
+		w: Number(formatNumber(s.w)),
+		h: Number(formatNumber(s.h)),
+	});
+
+	it('tracks the dragged edge under default center anchor', () => {
+		const center = { x: 0.5, y: 0.5 };
+		expect(fmt(resizeFormSize(size, 'e', 0.5, 0, center, 0.1))).toEqual({
+			w: 9,
+			h: 6,
+		});
+		expect(fmt(resizeFormSize(size, 'w', -0.5, 0, center, 0.1))).toEqual({
+			w: 9,
+			h: 6,
+		});
+		expect(fmt(resizeFormSize(size, 's', 0, 0.25, center, 0.1))).toEqual({
+			w: 8,
+			h: 6.5,
+		});
+		expect(fmt(resizeFormSize(size, 'n', 0, -0.25, center, 0.1))).toEqual({
+			w: 8,
+			h: 6.5,
+		});
+	});
+
+	it('tracks 1:1 on edge anchors and leaves pinned sides unchanged', () => {
+		const topLeft = { x: 0, y: 0 };
+		expect(fmt(resizeFormSize(size, 'e', 1.2, 0, topLeft, 0.1))).toEqual({
+			w: 9.2,
+			h: 6,
+		});
+		expect(fmt(resizeFormSize(size, 's', 0, -0.5, topLeft, 0.1))).toEqual({
+			w: 8,
+			h: 5.5,
+		});
+		expect(fmt(resizeFormSize(size, 'w', -1, 0, topLeft, 0.1))).toEqual(size);
+		expect(fmt(resizeFormSize(size, 'n', 0, -1, topLeft, 0.1))).toEqual(size);
+
+		const bottomRight = { x: 1, y: 1 };
+		expect(fmt(resizeFormSize(size, 'w', -0.5, 0, bottomRight, 0.1))).toEqual({
+			w: 8.5,
+			h: 6,
+		});
+		expect(fmt(resizeFormSize(size, 'n', 0, 0.4, bottomRight, 0.1))).toEqual({
+			w: 8,
+			h: 5.6,
+		});
+		expect(fmt(resizeFormSize(size, 'e', 1, 0, bottomRight, 0.1))).toEqual(
+			size,
+		);
+		expect(fmt(resizeFormSize(size, 's', 0, 1, bottomRight, 0.1))).toEqual(
+			size,
+		);
+	});
+
+	it('supports fine snapping and clamps to minimum step', () => {
+		const center = { x: 0.5, y: 0.5 };
+		expect(fmt(resizeFormSize(size, 'e', 0.123, 0, center, 0.01))).toEqual({
+			w: 8.25,
+			h: 6,
+		});
+		expect(fmt(resizeFormSize(size, 'e', -10, 0, center, 0.1))).toEqual({
+			w: 0.1,
+			h: 6,
+		});
+		expect(fmt(resizeFormSize(size, 'n', 0, 10, center, 0.01))).toEqual({
+			w: 8,
+			h: 0.01,
 		});
 	});
 });

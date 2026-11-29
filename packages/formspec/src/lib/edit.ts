@@ -294,6 +294,46 @@ export function resizeBox(
 	return { x, y, w, h };
 }
 
+export interface FormSize {
+	w: number;
+	h: number;
+}
+
+/** Form sides not pinned by `anchor` */
+export function formResizeSides(anchor: {
+	x: number;
+	y: number;
+}): ResizeSide[] {
+	const sides: ResizeSide[] = [];
+	if (anchor.y > 0) sides.push('n');
+	if (anchor.x < 1) sides.push('e');
+	if (anchor.y < 1) sides.push('s');
+	if (anchor.x > 0) sides.push('w');
+	return sides;
+}
+
+/** Resizes the form by (dx, dy) in formspec units so the dragged edge tracks the pointer */
+export function resizeFormSize(
+	size: FormSize,
+	side: ResizeSide,
+	dx: number,
+	dy: number,
+	anchor: { x: number; y: number },
+	step: number,
+): FormSize {
+	let { w, h } = size;
+	if (side === 'e' && anchor.x < 1) {
+		w = Math.max(step, snap(size.w + dx / (1 - anchor.x), step));
+	} else if (side === 'w' && anchor.x > 0) {
+		w = Math.max(step, snap(size.w - dx / anchor.x, step));
+	} else if (side === 's' && anchor.y < 1) {
+		h = Math.max(step, snap(size.h + dy / (1 - anchor.y), step));
+	} else if (side === 'n' && anchor.y > 0) {
+		h = Math.max(step, snap(size.h - dy / anchor.y, step));
+	}
+	return { w, h };
+}
+
 /** One replacement in the source: [start, end) becomes text */
 export interface SourceEdit {
 	start: number;
