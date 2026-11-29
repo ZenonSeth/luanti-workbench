@@ -190,7 +190,6 @@ export class TreeViewer {
 		this.grid.dispose();
 		const cells = Math.ceil(extent) | 1;
 		this.grid = new THREE.GridHelper(cells, cells, 0x000000, 0x000000);
-		this.grid.position.set(0.5, 0, 0.5);
 		(this.grid.material as THREE.Material).opacity = 0.15;
 		(this.grid.material as THREE.Material).transparent = true;
 		this.scene.add(this.grid);
