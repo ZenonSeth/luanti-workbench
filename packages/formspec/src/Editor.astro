@@ -930,6 +930,7 @@ const SAMPLE = [
 	const propsBox = $('#props-box');
 	const propsField = $('#props-field');
 	const propsFldNameConflict = $('#props-fld-name-conflict');
+	const propsFldNameHint = $('#props-fld-name-hint');
 	const propsFldDefault = $('#props-fld-default');
 	const propsFldAreaDefault = $('#props-fld-area-default');
 	const propsTextlist = $('#props-textlist');
@@ -1666,6 +1667,9 @@ const SAMPLE = [
 			propField('fldH').value = formatNumber(el.h);
 			propField('fldName').value = el.name;
 			propsFldNameConflict.classList.toggle('hidden', !el.name || !dupNames.has(el.name));
+			propsFldNameHint.textContent = isArea
+				? 'Leave empty for a read-only multi-line label.'
+				: 'Required: the name identifies the value sent to the server.';
 			propField('fldLabel').value = el.label;
 			propsFldDefault.classList.toggle('hidden', isPwd || isArea);
 			propsFldDefault.classList.toggle('flex', !isPwd && !isArea);
