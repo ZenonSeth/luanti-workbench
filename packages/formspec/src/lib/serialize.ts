@@ -72,6 +72,22 @@ export function serializeElement(el: Element): string {
 			}
 			return `tooltip[${el.name};${formspecEscape(el.text)}${colors}]`;
 		}
+		case 'container': {
+			const at = `${formatNumber(el.x)},${formatNumber(el.y)}`;
+			const sc = el.scroll;
+			if (!sc) return `container[${at}]`;
+			const args = [
+				`${at}`,
+				`${formatNumber(sc.w)},${formatNumber(sc.h)}`,
+				sc.scrollbar,
+				sc.orientation,
+			];
+			if (sc.padding !== undefined) args.push(sc.factor ?? '', sc.padding);
+			else if (sc.factor !== undefined) args.push(sc.factor);
+			return `scroll_container[${args.join(';')}]`;
+		}
+		case 'container_end':
+			return el.scroll ? 'scroll_container_end[]' : 'container_end[]';
 		case 'raw':
 			return `${el.name}[${el.body}]`;
 	}

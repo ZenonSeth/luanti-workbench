@@ -67,6 +67,54 @@ describe('validateFormspec', () => {
 	});
 });
 
+describe('container validation', () => {
+	it('warns about a stray container_end and an unclosed container', () => {
+		const messages = (src: string) =>
+			validateFormspec(parseFormspec(src)).map((d) => d.message);
+		expect(messages('container[0,0]container_end[]')).toEqual([]);
+		expect(messages('container_end[]')).toEqual([
+			'container_end: no matching container',
+		]);
+		expect(messages('container[0,0]label[0,0;x]')).toEqual([
+			'container: no matching container_end',
+		]);
+	});
+});
+
+describe('scroll_container validation', () => {
+	const messages = (src: string) =>
+		validateFormspec(parseFormspec(src)).map((d) => d.message);
+	const bar = 'scrollbar[7,0;0.3,5;vertical;sb;0]';
+
+	it('accepts a matching scrollbar and end', () => {
+		expect(
+			messages(
+				`${bar}scroll_container[0,0;5,5;sb;vertical]scroll_container_end[]`,
+			),
+		).toEqual([]);
+	});
+
+	it('warns about a missing scrollbar and a bad orientation', () => {
+		expect(
+			messages('scroll_container[0,0;5,5;sb;diagonal]scroll_container_end[]'),
+		).toEqual([
+			'scroll_container: orientation "diagonal" is not vertical or horizontal',
+			'scroll_container: no scrollbar named "sb"',
+		]);
+	});
+
+	it('warns about mismatched ends', () => {
+		expect(
+			messages(`${bar}scroll_container[0,0;5,5;sb;vertical]container_end[]`),
+		).toEqual([
+			'scroll_container: closed by container_end, not scroll_container_end',
+		]);
+		expect(messages('container[0,0]scroll_container_end[]')).toEqual([
+			'container: closed by scroll_container_end, not container_end',
+		]);
+	});
+});
+
 describe('diagnosticSeverity and diagnosticSummary', () => {
 	const d = (level: Diagnostic['level']): Diagnostic => ({
 		level,

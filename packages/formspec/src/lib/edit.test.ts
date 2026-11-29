@@ -4,21 +4,34 @@ import {
 	applyEdit,
 	associatedTooltips,
 	bgcolorEdit,
+	blockOf,
+	containerStructure,
 	duplicateNames,
 	ELEMENT_DEFAULTS,
 	elementEdit,
 	elementRange,
 	geomRange,
+	groupEdit,
 	headerEdit,
 	mapOffset,
 	mergeEdits,
+	moveBlockEdit,
 	moveElementEdit,
+	moveStepEdit,
 	positionRange,
 	resizeBox,
+	selectionBlock,
+	siblingBlock,
 	snap,
+	ungroupEdit,
 } from './edit';
 import { parseFormspec } from './parse';
 import { formatNumber, serializeElement } from './serialize';
+
+const must = <T>(v: T | undefined | null): T => {
+	if (v === undefined || v === null) throw new Error('missing');
+	return v;
+};
 
 describe('snap', () => {
 	it('rounds to the step, leaving float noise for formatNumber', () => {
@@ -62,6 +75,20 @@ describe('source ranges', () => {
 			w: 4,
 			h: 1.2,
 			label: 'Hi',
+		});
+	});
+
+	it('finds the geometry of a scroll_container, keeping its other arguments', () => {
+		const text = 'scroll_container[1,2;3,4;sb;vertical;0.5]';
+		const r = parseFormspec(`formspec_version[6]${text}`);
+		const geom = geomRange(`formspec_version[6]${text}`, r.ranges[0]);
+		if (!geom) throw new Error('no geom');
+		const full = `formspec_version[6]${text}`;
+		const resized = `${full.slice(0, geom.start)}1,2;5,6${full.slice(geom.end)}`;
+		expect(parseFormspec(resized).formspec.elements[0]).toMatchObject({
+			x: 1,
+			y: 2,
+			scroll: { w: 5, h: 6, scrollbar: 'sb', factor: '0.5' },
 		});
 	});
 });
@@ -364,5 +391,267 @@ describe('associatedTooltips and mergeEdits', () => {
 		expect(applyEdit(src, merged)).toBe(
 			'size[8,6]\nlabel[2,3;2,1;Hi]\ntooltip[2,3;2,1;Tip]',
 		);
+	});
+});
+
+describe('containers', () => {
+	const src =
+		'formspec_version[6]size[8,6]label[0,0;a]container[1,1]label[0,0;b]container[1,1]label[0,0;c]container_end[]container_end[]label[0,0;d]';
+	const parsed = parseFormspec(src);
+	const els = parsed.formspec.elements;
+	const structure = containerStructure(els);
+	// 0 a, 1 container, 2 b, 3 container, 4 c, 5 end, 6 end, 7 d
+
+	it('finds nesting, parents and block ends', () => {
+		expect(structure.depth).toEqual([0, 0, 1, 1, 2, 1, 0, 0]);
+		expect(structure.parent).toEqual([-1, -1, 1, 1, 3, 1, -1, -1]);
+		expect(blockOf(structure, els.length, 1)).toEqual({ start: 1, end: 6 });
+		expect(blockOf(structure, els.length, 3)).toEqual({ start: 3, end: 5 });
+		expect(blockOf(structure, els.length, 0)).toEqual({ start: 0, end: 0 });
+	});
+
+	it('reports stray ends and unclosed containers', () => {
+		const s = containerStructure(
+			parseFormspec('container_end[]container[0,0]label[0,0;x]').formspec
+				.elements,
+		);
+		expect([...s.orphanEnds]).toEqual([0]);
+		expect([...s.unclosed]).toEqual([1]);
+		expect(blockOf(s, 3, 1)).toEqual({ start: 1, end: 2 });
+	});
+
+	it('finds the sibling block at the same level', () => {
+		const none = new Set<number>();
+		const n = els.length;
+		expect(siblingBlock(structure, n, none, { start: 0, end: 0 }, 1)).toEqual({
+			start: 1,
+			end: 6,
+		});
+		expect(siblingBlock(structure, n, none, { start: 7, end: 7 }, -1)).toEqual({
+			start: 1,
+			end: 6,
+		});
+		// b has the nested container after it, and cannot leave its parent
+		expect(siblingBlock(structure, n, none, { start: 2, end: 2 }, 1)).toEqual({
+			start: 3,
+			end: 5,
+		});
+		expect(
+			siblingBlock(structure, n, none, { start: 2, end: 2 }, -1),
+		).toBeNull();
+		expect(
+			siblingBlock(structure, n, none, { start: 3, end: 5 }, 1),
+		).toBeNull();
+		expect(
+			siblingBlock(structure, n, none, { start: 7, end: 7 }, 1),
+		).toBeNull();
+	});
+
+	it('moves a whole block past a sibling', () => {
+		const down = moveBlockEdit(
+			src,
+			parsed,
+			{ start: 1, end: 6 },
+			{ start: 7, end: 7 },
+		);
+		expect(down?.start).toBe(2);
+		expect(applyEdit(src, must(down).edit)).toBe(
+			'formspec_version[6]size[8,6]label[0,0;a]label[0,0;d]container[1,1]label[0,0;b]container[1,1]label[0,0;c]container_end[]container_end[]',
+		);
+		const up = moveBlockEdit(
+			src,
+			parsed,
+			{ start: 7, end: 7 },
+			{ start: 1, end: 6 },
+		);
+		expect(up?.start).toBe(1);
+		expect(applyEdit(src, must(up).edit)).toBe(applyEdit(src, must(down).edit));
+	});
+});
+
+describe('moving in and out of containers', () => {
+	const head = 'formspec_version[6]size[8,6]';
+	const step = (body: string, index: number, dir: -1 | 1) => {
+		const src = head + body;
+		const parsed = parseFormspec(src);
+		const structure = containerStructure(parsed.formspec.elements);
+		const r = moveStepEdit(
+			src,
+			parsed,
+			structure,
+			new Set(),
+			blockOf(structure, parsed.formspec.elements.length, index),
+			dir,
+		);
+		return (
+			r && { text: applyEdit(src, r.edit).slice(head.length), start: r.start }
+		);
+	};
+
+	it('enters the next container and keeps its place on screen', () => {
+		const r = step(
+			'box[2,2;1,1;#f00]container[1,0.5]box[0,0;1,1;#0f0]container_end[]',
+			0,
+			1,
+		);
+		expect(r).toEqual({
+			text: 'container[1,0.5]box[1,1.5;1,1;#f00]box[0,0;1,1;#0f0]container_end[]',
+			start: 1,
+		});
+	});
+
+	it('leaves a container downward and upward, converting back', () => {
+		const body =
+			'container[1,0.5]box[0,0;1,1;#0f0]box[3,0;1,1;#f00]container_end[]box[6,6;1,1;#00f]';
+		expect(step(body, 2, 1)).toEqual({
+			text: 'container[1,0.5]box[0,0;1,1;#0f0]container_end[]box[4,0.5;1,1;#f00]box[6,6;1,1;#00f]',
+			start: 3,
+		});
+		expect(step(body, 1, -1)).toEqual({
+			text: 'box[1,0.5;1,1;#0f0]container[1,0.5]box[3,0;1,1;#f00]container_end[]box[6,6;1,1;#00f]',
+			start: 0,
+		});
+	});
+
+	it('enters a container from below as its last child', () => {
+		const r = step(
+			'container[1,1]box[0,0;1,1;#0f0]container_end[]box[4,4;1,1;#f00]',
+			3,
+			-1,
+		);
+		expect(r).toEqual({
+			text: 'container[1,1]box[0,0;1,1;#0f0]box[3,3;1,1;#f00]container_end[]',
+			start: 2,
+		});
+	});
+
+	it('converts through nested offsets', () => {
+		const r = step(
+			'container[1,1]container[2,0]box[0,0;1,1;#0f0]container_end[]container_end[]',
+			2,
+			1,
+		);
+		expect(r?.text).toBe(
+			'container[1,1]container[2,0]container_end[]box[2,0;1,1;#0f0]container_end[]',
+		);
+	});
+
+	it('moves a container past another without entering, and out of its parent', () => {
+		const two = step(
+			'container[0,0]box[0,0;1,1;#f00]container_end[]container[2,2]container_end[]',
+			0,
+			1,
+		);
+		expect(two?.start).toBe(2);
+		expect(
+			two?.text.startsWith('container[2,2]container_end[]container[0,0]'),
+		).toBe(true);
+		const out = step(
+			'container[1,1]container[2,2]box[0,0;1,1;#f00]container_end[]container_end[]',
+			1,
+			1,
+		);
+		expect(out?.text).toBe(
+			'container[1,1]container_end[]container[3,3]box[0,0;1,1;#f00]container_end[]',
+		);
+	});
+
+	it('cannot move past the ends of the list', () => {
+		expect(step('box[0,0;1,1;#f00]', 0, 1)).toBeNull();
+		expect(step('box[0,0;1,1;#f00]', 0, -1)).toBeNull();
+	});
+});
+
+describe('ungroupEdit', () => {
+	const head = 'formspec_version[6]size[8,6]';
+	it('shifts direct children by the container offset and drops the pair', () => {
+		const src = `${head}container[1,2]box[0,0;1,1;#f00]container[1,0]box[0,0;1,1;#0f0]container_end[]container_end[]box[5,5;1,1;#00f]`;
+		const parsed = parseFormspec(src);
+		const structure = containerStructure(parsed.formspec.elements);
+		const edit = ungroupEdit(src, parsed, structure, 0);
+		expect(applyEdit(src, edit as never).slice(head.length)).toBe(
+			'box[1,2;1,1;#f00]container[2,2]box[0,0;1,1;#0f0]container_end[]box[5,5;1,1;#00f]',
+		);
+		expect(ungroupEdit(src, parsed, structure, 1)).toBeNull();
+	});
+});
+
+describe('area tooltips inside containers', () => {
+	it('pairs by position on screen, whichever container each is in', () => {
+		const els = parseFormspec(
+			'formspec_version[6]container[1,1]box[0,0;2,1;#fff]container_end[]tooltip[1,1;2,1;hi]',
+		).formspec.elements;
+		const assoc = associatedTooltips(els);
+		expect(assoc.byOwner.get(1)).toBe(3);
+		expect(assoc.hidden.has(3)).toBe(true);
+		const apart = parseFormspec(
+			'formspec_version[6]container[1,1]box[0,0;2,1;#fff]container_end[]tooltip[0,0;2,1;hi]',
+		).formspec.elements;
+		expect(associatedTooltips(apart).byOwner.size).toBe(0);
+	});
+});
+
+describe('selectionBlock and groupEdit', () => {
+	const head = 'formspec_version[6]size[8,6]';
+	const setup = (body: string) => {
+		const src = head + body;
+		const parsed = parseFormspec(src);
+		const structure = containerStructure(parsed.formspec.elements);
+		return { src, parsed, structure, n: parsed.formspec.elements.length };
+	};
+
+	it('runs between two elements at one level and widens over containers', () => {
+		const { structure, n } = setup(
+			'box[0,0;1,1;#f00]container[1,1]box[0,0;1,1;#0f0]container_end[]box[2,2;1,1;#00f]',
+		);
+		expect(selectionBlock(structure, n, 0, 4)).toEqual({ start: 0, end: 4 });
+		expect(selectionBlock(structure, n, 0, 1)).toEqual({ start: 0, end: 3 });
+		expect(selectionBlock(structure, n, 0, 2)).toBeNull();
+	});
+
+	it('wraps a run at its top-left corner and converts the members', () => {
+		const { src, parsed, structure } = setup(
+			'box[3,2;1,1;#f00]box[5,1;1,1;#0f0]button[4,4;2,1;b;B]',
+		);
+		const r = groupEdit(src, parsed, structure, { start: 0, end: 1 });
+		expect(r?.start).toBe(0);
+		expect(applyEdit(src, r?.edit as never).slice(head.length)).toBe(
+			'container[3,1]box[0,1;1,1;#f00]box[2,0;1,1;#0f0]container_end[]button[4,4;2,1;b;B]',
+		);
+	});
+
+	it('keeps the source one-per-line, and shifts nested containers by their own offset only', () => {
+		const { src, parsed, structure } = setup(
+			'\nbox[1,1;1,1;#f00]\ncontainer[2,2]\nbox[0,0;1,1;#0f0]\ncontainer_end[]',
+		);
+		const r = groupEdit(src, parsed, structure, { start: 0, end: 3 });
+		expect(applyEdit(src, r?.edit as never).slice(head.length + 1)).toBe(
+			'container[1,1]\nbox[0,0;1,1;#f00]\ncontainer[1,1]\nbox[0,0;1,1;#0f0]\ncontainer_end[]\ncontainer_end[]',
+		);
+	});
+
+	it('refuses a run that cuts a container in two', () => {
+		const { src, parsed, structure } = setup(
+			'box[0,0;1,1;#f00]container[1,1]box[0,0;1,1;#0f0]container_end[]',
+		);
+		expect(groupEdit(src, parsed, structure, { start: 0, end: 2 })).toBeNull();
+	});
+
+	it('moves a whole run into a container with every member converted', () => {
+		const src = `${head}box[1,1;1,1;#f00]box[2,1;1,1;#0f0]container[1,1]container_end[]`;
+		const parsed = parseFormspec(src);
+		const structure = containerStructure(parsed.formspec.elements);
+		const r = moveStepEdit(
+			src,
+			parsed,
+			structure,
+			new Set(),
+			{ start: 0, end: 1 },
+			1,
+		);
+		expect(applyEdit(src, r?.edit as never).slice(head.length)).toBe(
+			'container[1,1]box[0,0;1,1;#f00]box[1,0;1,1;#0f0]container_end[]',
+		);
+		expect(r?.start).toBe(1);
 	});
 });

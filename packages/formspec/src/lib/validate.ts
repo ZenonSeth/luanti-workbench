@@ -1,4 +1,4 @@
-import { elementName } from './edit';
+import { containerStructure, elementName } from './edit';
 import { type Diagnostic, isButtonElement, type ParseResult } from './parse';
 
 export type DiagnosticSeverity = 'error' | 'warning' | null;
@@ -66,9 +66,59 @@ export function validateFormspec(result: ParseResult): Diagnostic[] {
 		});
 	}
 
+	const structure = containerStructure(elements);
+	for (const [set, message] of [
+		[structure.orphanEnds, 'container_end: no matching container'],
+		[structure.unclosed, 'container: no matching container_end'],
+	] as const) {
+		for (const i of set) {
+			const range = ranges[i] ?? { start: 0, end: 0 };
+			diagnostics.push({
+				level: 'warning',
+				message,
+				start: range.start,
+				end: range.end,
+			});
+		}
+	}
+
+	const scrollbars = new Set<string>();
+	for (const el of elements) {
+		if (el.type !== 'raw' || el.name !== 'scrollbar') continue;
+		const name = el.body.split(';')[3];
+		if (name !== undefined) scrollbars.add(name);
+	}
 	for (let i = 0; i < elements.length; i++) {
 		const el = elements[i];
 		const range = ranges[i] ?? { start: 0, end: 0 };
+		if (el.type === 'container' && el.scroll) {
+			const sc = el.scroll;
+			const warn = (message: string) =>
+				diagnostics.push({
+					level: 'warning',
+					message,
+					start: range.start,
+					end: range.end,
+				});
+			if (sc.orientation !== 'vertical' && sc.orientation !== 'horizontal')
+				warn(
+					`scroll_container: orientation "${sc.orientation}" is not vertical or horizontal`,
+				);
+			if (!scrollbars.has(sc.scrollbar))
+				warn(`scroll_container: no scrollbar named "${sc.scrollbar}"`);
+			const end = structure.endOf.get(i);
+			if (end !== undefined && !(elements[end] as { scroll?: true }).scroll)
+				warn('scroll_container: closed by container_end, not scroll_container_end');
+		} else if (el.type === 'container') {
+			const end = structure.endOf.get(i);
+			if (end !== undefined && (elements[end] as { scroll?: true }).scroll)
+				diagnostics.push({
+					level: 'warning',
+					message: 'container: closed by scroll_container_end, not container_end',
+					start: range.start,
+					end: range.end,
+				});
+		}
 		if (el.type === 'tooltip' && el.mode === 'name' && el.name) {
 			if (!nameCounts.has(el.name)) {
 				diagnostics.push({

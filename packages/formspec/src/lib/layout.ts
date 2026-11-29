@@ -1,7 +1,7 @@
 // Pixel rects for a parsed formspec, ported from regenerateGui, calculateImgsize and the parse* rect code.
 // Math.fround marks where the engine computes in f32; Math.trunc is its float -> int conversion.
 import { type Color, parseColor } from './color';
-import type { ResizeSide } from './edit';
+import { containerStructure, type ResizeSide } from './edit';
 import {
 	type FontMetrics,
 	fontPixelSize,
@@ -14,6 +14,7 @@ import {
 	type BoxElement,
 	type ButtonElement,
 	type CheckboxElement,
+	type ContainerElement,
 	type Element,
 	type FieldElement,
 	type Formspec,
@@ -171,6 +172,15 @@ export interface AreaTooltipLayout {
 	fontcolor: Color;
 }
 
+/** Draws nothing; `members` are the elements it offsets, container_end excluded */
+export interface ContainerLayout {
+	kind: 'container';
+	element: ContainerElement;
+	members: number[];
+	/** The clipped area of a scroll_container */
+	area?: Rect;
+}
+
 export type ElementLayout =
 	| ButtonLayout
 	| LabelLayout
@@ -179,7 +189,8 @@ export type ElementLayout =
 	| TextareaLayout
 	| TextlistLayout
 	| CheckboxLayout
-	| AreaTooltipLayout;
+	| AreaTooltipLayout
+	| ContainerLayout;
 
 export interface Layout {
 	screen: Screen;
@@ -996,21 +1007,25 @@ export function layoutFormspec(
 	};
 	const formClip = intersect(form, screenRect);
 	const nameTooltips: Record<string, TooltipSpec> = {};
-	const elements = fs.elements.map((el, i) => {
-		if (isButtonElement(el)) return layoutButton(el, imgsize, form, formClip);
+	// Clip of the innermost scroll_container around the element being laid out
+	let scrollClip: Rect | null = null;
+	const withScroll = (r: Rect) => (scrollClip ? intersect(r, scrollClip) : r);
+	const clipNow = () => withScroll(formClip);
+	const layoutOne = (el: Element, i: number): ElementLayout | null => {
+		if (isButtonElement(el)) return layoutButton(el, imgsize, form, clipNow());
 		if (el.type === 'label')
-			return layoutLabel(el, imgsize, font, form, formClip);
+			return layoutLabel(el, imgsize, font, form, clipNow());
 		if (el.type === 'vertlabel')
-			return layoutVertlabel(el, imgsize, font, form, formClip);
+			return layoutVertlabel(el, imgsize, font, form, clipNow());
 		if (el.type === 'box')
 			return layoutBox(
 				el,
 				imgsize,
 				form,
-				header.version < 3 ? screenRect : formClip,
+				header.version < 3 ? withScroll(screenRect) : clipNow(),
 			);
 		if (el.type === 'field' || el.type === 'pwdfield')
-			return layoutField(el, imgsize, font, form, formClip);
+			return layoutField(el, imgsize, font, form, clipNow());
 		if (el.type === 'textarea')
 			return layoutTextarea(
 				el,
@@ -1018,7 +1033,7 @@ export function layoutFormspec(
 				font,
 				screen,
 				form,
-				formClip,
+				clipNow(),
 				options.scroll?.get(i) ?? 0,
 			);
 		if (el.type === 'textlist')
@@ -1028,20 +1043,80 @@ export function layoutFormspec(
 				font,
 				screen,
 				form,
-				formClip,
+				clipNow(),
 				options.scroll?.get(i),
 			);
 		if (el.type === 'checkbox')
-			return layoutCheckbox(el, imgsize, font, screen, form, formClip);
+			return layoutCheckbox(el, imgsize, font, screen, form, clipNow());
 		if (el.type === 'tooltip') {
 			if (el.mode === 'area')
-				return layoutAreaTooltip(el, imgsize, form, formClip);
+				return layoutAreaTooltip(el, imgsize, form, clipNow());
 			nameTooltips[el.name] = {
 				text: el.text,
 				...resolveTooltipColors(el),
 			};
 		}
 		return null;
+	};
+
+	const structure = containerStructure(fs.elements);
+	// pos_offset of the engine: containers add up in f32, a stray container_end is ignored
+	let offX = 0;
+	let offY = 0;
+	const offsets: [number, number, Rect | null][] = [];
+	const elements = fs.elements.map((original, i) => {
+		if (original.type === 'container') {
+			offsets.push([offX, offY, scrollClip]);
+			const px = f(offX + f(original.x));
+			const py = f(offY + f(original.y));
+			let area: Rect | undefined;
+			if (original.scroll) {
+				const x = form.x1 + Math.trunc(f(px * imgsize));
+				const y = form.y1 + Math.trunc(f(py * imgsize));
+				area = withScroll(
+					intersect(
+						{
+							x1: x,
+							y1: y,
+							x2: x + Math.trunc(f(f(original.scroll.w) * imgsize)),
+							y2: y + Math.trunc(f(f(original.scroll.h) * imgsize)),
+						},
+						formClip,
+					),
+				);
+				scrollClip = area;
+			}
+			offX = px;
+			offY = py;
+			const end = structure.endOf.get(i) ?? fs.elements.length;
+			const members: number[] = [];
+			for (let m = i + 1; m < end; m++) members.push(m);
+			return {
+				kind: 'container',
+				element: original,
+				members,
+				area,
+			} as ContainerLayout;
+		}
+		if (original.type === 'container_end') {
+			const back = offsets.pop();
+			if (back) [offX, offY, scrollClip] = back;
+			return null;
+		}
+		const shifted =
+			(offX !== 0 || offY !== 0) && 'x' in original && 'y' in original;
+		const laid = layoutOne(
+			shifted
+				? {
+						...original,
+						x: f(f(original.x) + offX),
+						y: f(f(original.y) + offY),
+					}
+				: original,
+			i,
+		);
+		if (laid && shifted) (laid as { element: Element }).element = original;
+		return laid;
 	});
 
 	const drawOrder = fs.elements.map((_, i) => i);
@@ -1172,6 +1247,23 @@ export function tooltipRect(
 export function editBox(layout: Layout, i: number): Rect | null {
 	const el = layout.elements[i];
 	if (!el) return null;
+	if (el.kind === 'container') {
+		if (el.area) return isEmpty(el.area) ? null : el.area;
+		const boxes = el.members
+			.filter((m) => {
+				const kind = layout.elements[m]?.kind;
+				return kind !== 'container' && kind !== 'tooltip';
+			})
+			.map((m) => editBox(layout, m))
+			.filter((r) => r !== null);
+		if (!boxes.length) return null;
+		return {
+			x1: Math.min(...boxes.map((r) => r.x1)),
+			y1: Math.min(...boxes.map((r) => r.y1)),
+			x2: Math.max(...boxes.map((r) => r.x2)),
+			y2: Math.max(...boxes.map((r) => r.y2)),
+		};
+	}
 	if (
 		el.kind === 'button' ||
 		el.kind === 'box' ||
@@ -1215,7 +1307,7 @@ export function editElementAt(
 ): number | null {
 	for (let k = layout.drawOrder.length - 1; k >= 0; k--) {
 		const i = layout.drawOrder[k];
-		if (exclude?.has(i)) continue;
+		if (exclude?.has(i) || layout.elements[i]?.kind === 'container') continue;
 		const box = editBox(layout, i);
 		if (box && pointInside(box, x, y)) return i;
 	}

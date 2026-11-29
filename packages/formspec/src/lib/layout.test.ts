@@ -6,6 +6,7 @@ import {
 	editBox,
 	editElementAt,
 	elementAt,
+	type Layout,
 	layoutFormspec,
 	type Screen,
 	tooltipAt,
@@ -26,6 +27,11 @@ const screen = (
 });
 
 const pad = { x: 0.05, y: 0.05 };
+
+const must = <T>(v: T | undefined | null): T => {
+	if (v === undefined || v === null) throw new Error('missing');
+	return v;
+};
 
 describe('calculateImgsize', () => {
 	it('uses the fixed 0.5555 inch size when the screen-based size is smaller', () => {
@@ -99,6 +105,11 @@ describe('calculateImgsize', () => {
 	});
 });
 
+const rectOf = (l: Layout, i: number) => {
+	const el = l.elements[i];
+	return el && 'rect' in el ? el.rect : undefined;
+};
+
 describe('layoutFormspec', () => {
 	it('centers the form and places buttons in imgsize units', () => {
 		const { formspec } = parseFormspec(
@@ -108,7 +119,7 @@ describe('layoutFormspec', () => {
 		expect(l.imgsize).toBe(53);
 		// 8*53 = 424, 6*53 = 318
 		expect(l.form).toEqual({ x1: 428, y1: 241, x2: 852, y2: 559 });
-		expect(l.elements[0]?.rect).toEqual({ x1: 481, y1: 294, x2: 587, y2: 347 });
+		expect(rectOf(l, 0)).toEqual({ x1: 481, y1: 294, x2: 587, y2: 347 });
 		expect(l.font.size).toBe(16);
 	});
 
@@ -118,7 +129,7 @@ describe('layoutFormspec', () => {
 		);
 		const l = layoutFormspec(formspec, screen(1280, 800));
 		// 0.3*53 = 15.9, 0.7*53 = 37.1, 1.55*53 = 82.15, 0.8*53 = 42.4
-		expect(l.elements[0]?.rect).toEqual({ x1: 443, y1: 278, x2: 525, y2: 320 });
+		expect(rectOf(l, 0)).toEqual({ x1: 443, y1: 278, x2: 525, y2: 320 });
 	});
 
 	it('applies position and anchor', () => {
@@ -712,5 +723,86 @@ describe('textlist', () => {
 		expect(t.rows[0].text.text).toBe('#Hash');
 		// Rule 3 (first table) comes before rule 4 (last button)
 		expect(l.initialFocus).toBe(0);
+	});
+});
+
+describe('containers in layout', () => {
+	const rects = (src: string) => {
+		const l = layoutFormspec(
+			parseFormspec(`formspec_version[6]size[8,6]${src}`).formspec,
+			screen(1280, 800),
+		);
+		return { l, rect: (i: number) => rectOf(l, i) };
+	};
+
+	it('offsets elements by the container, nested ones add up', () => {
+		const plain = rects('box[2,3;1,1;#fff]');
+		const nested = rects(
+			'container[1,1]container[1,2]box[0,0;1,1;#fff]container_end[]box[0,0;1,1;#fff]container_end[]box[0,0;1,1;#fff]',
+		);
+		const base = plain.rect(0);
+		expect(base).toBeDefined();
+		// Inner box lands at (2,3), the one after the inner end at (1,1), the last at (0,0)
+		expect(nested.rect(2)).toEqual(base);
+		const imgsize = nested.l.imgsize;
+		const x0 = nested.l.form.x1;
+		expect(nested.rect(4)?.x1).toBe(x0 + imgsize);
+		expect(nested.rect(6)?.x1).toBe(x0);
+	});
+
+	it('ignores a stray container_end and leaves sizes alone', () => {
+		const a = rects('container_end[]box[1,1;2,1;#fff]');
+		const b = rects('box[1,1;2,1;#fff]');
+		expect(a.rect(1)).toEqual(b.rect(0));
+	});
+
+	it('keeps the original element on offset layouts', () => {
+		const { l } = rects('container[1,1]button[0,0;2,1;ok;OK]container_end[]');
+		const el = l.elements[1];
+		expect(el?.kind === 'button' && el.element.x).toBe(0);
+	});
+
+	it('clips what a scroll_container holds to its area and offsets like a container', () => {
+		const { l, rect } = rects(
+			'scroll_container[1,1;2,2;sb;vertical]box[0,0;5,1;#fff]scroll_container_end[]box[0,0;5,1;#fff]',
+		);
+		const c = l.elements[0];
+		const area = c?.kind === 'container' ? c.area : undefined;
+		expect(area).toEqual({
+			x1: l.form.x1 + l.imgsize,
+			y1: l.form.y1 + l.imgsize,
+			x2: l.form.x1 + 3 * l.imgsize,
+			y2: l.form.y1 + 3 * l.imgsize,
+		});
+		const inside = l.elements[1];
+		expect(inside?.kind === 'box' && inside.clip).toEqual({
+			x1: must(area).x1,
+			y1: must(area).y1,
+			x2: must(area).x2,
+			y2: must(area).y2 - l.imgsize,
+		});
+		expect(must(rect(1)).x1).toBe(must(area).x1);
+		const after = l.elements[3];
+		expect(after?.kind === 'box' && after.clip.x2).toBeGreaterThan(
+			must(area).x2,
+		);
+		expect(editBox(l, 0)).toEqual(area);
+	});
+
+	it('selects a container by the box around what it holds', () => {
+		const { l } = rects(
+			'container[1,1]box[0,0;1,1;#fff]box[2,1;1,1;#fff]container_end[]',
+		);
+		const a = rectOf(l, 1);
+		const b = rectOf(l, 2);
+		expect(editBox(l, 0)).toEqual({
+			x1: must(a).x1,
+			y1: must(a).y1,
+			x2: must(b).x2,
+			y2: must(b).y2,
+		});
+		expect(editElementAt(l, must(a).x1 + 1, must(a).y1 + 1)).toBe(1);
+		const gap = Math.trunc((must(a).x2 + must(b).x1) / 2);
+		expect(editElementAt(l, gap, must(a).y1 + 1)).toBeNull();
 	});
 });

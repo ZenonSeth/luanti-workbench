@@ -16,6 +16,7 @@ import {
 	type TextlistElement,
 	type VertlabelElement,
 } from './parse';
+import { formatNumber, serializeElement } from './serialize';
 
 export interface ElementDefault {
 	key:
@@ -421,6 +422,271 @@ export function moveElementEdit(
 	return { start: slots[0].start, end: slots[slots.length - 1].end, text };
 }
 
+/** Moves the elements lo..hi into `order` (their indices, rearranged), keeping separators in place */
+function reorderEdit(
+	source: string,
+	result: ParseResult,
+	lo: number,
+	hi: number,
+	order: readonly number[],
+	patches?: ReadonlyMap<number, string>,
+): SourceEdit {
+	const slots = result.ranges
+		.slice(lo, hi + 1)
+		.map((r) => elementRange(source, r));
+	const texts = order.map((i) => {
+		const r = slots[i - lo];
+		return patches?.get(i) ?? source.slice(r.start, r.end);
+	});
+	let text = texts[0];
+	for (let i = 0; i < slots.length - 1; i++) {
+		text += source.slice(slots[i].end, slots[i + 1].start) + texts[i + 1];
+	}
+	return { start: slots[0].start, end: slots[slots.length - 1].end, text };
+}
+
+const span = (from: number, to: number) =>
+	Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+/** Moves an element block (a container with everything in it counts as one) past the sibling block next to it */
+export function moveBlockEdit(
+	source: string,
+	result: ParseResult,
+	block: ElementBlock,
+	sibling: ElementBlock,
+): { edit: SourceEdit; start: number } | null {
+	if (sibling.start > block.end) {
+		const order = [
+			...span(block.end + 1, sibling.end),
+			...span(block.start, block.end),
+		];
+		return {
+			edit: reorderEdit(source, result, block.start, sibling.end, order),
+			start: block.start + (sibling.end - block.end),
+		};
+	}
+	if (sibling.end < block.start) {
+		const order = [
+			...span(block.start, block.end),
+			...span(sibling.start, block.start - 1),
+		];
+		return {
+			edit: reorderEdit(source, result, sibling.start, block.end, order),
+			start: sibling.start,
+		};
+	}
+	return null;
+}
+
+/** Where an element's X,Y are measured from: the summed offsets of the containers around it, `parent` being the innermost */
+export function contextOffset(
+	elements: readonly Element[],
+	structure: ContainerStructure,
+	parent: number,
+): { x: number; y: number } {
+	let x = 0;
+	let y = 0;
+	for (let p = parent; p >= 0; p = structure.parent[p]) {
+		const c = elements[p];
+		if (c?.type === 'container') {
+			x += c.x;
+			y += c.y;
+		}
+	}
+	return { x, y };
+}
+
+/** The element with its X,Y moved by (dx, dy), or null when it has none */
+function shiftedElement(el: Element, dx: number, dy: number): Element | null {
+	if (!('x' in el) || !('y' in el) || (dx === 0 && dy === 0)) return null;
+	return { ...el, x: el.x + dx, y: el.y + dy };
+}
+
+/**
+ * One step of moving an element or container block up or down the list. Besides swapping with
+ * the neighbor, an element enters a container it meets and leaves the one it is in, with its
+ * X,Y converted so it stays where it is on screen. A container block never enters another.
+ * `hidden` holds indices the list does not show; `start` is where the block starts afterwards.
+ */
+export function moveStepEdit(
+	source: string,
+	result: ParseResult,
+	structure: ContainerStructure,
+	hidden: ReadonlySet<number>,
+	block: ElementBlock,
+	dir: -1 | 1,
+): { edit: SourceEdit; start: number } | null {
+	const els = result.formspec.elements;
+	const n = els.length;
+	const level = structure.parent[block.start];
+	const blockIdx = span(block.start, block.end);
+	// Only these sit directly in the surrounding container; what a container holds is relative to it
+	const direct = blockIdx.filter((i) => structure.parent[i] === level);
+	const isBlockContainer = direct.some((i) => els[i].type === 'container');
+	let j = dir === -1 ? block.start - 1 : block.end + 1;
+	while (j >= 0 && j < n && hidden.has(j)) j += dir;
+	if (j < 0 || j >= n) return null;
+
+	// Where the block lands: the order of elements lo..hi, and the container it ends up in
+	let lo: number;
+	let hi: number;
+	let order: number[];
+	let newParent = level;
+	let start: number;
+	if (dir === 1) {
+		const next = els[j];
+		if (structure.startOf.has(j)) {
+			// The parent's container_end: leave after it
+			newParent = structure.parent[level];
+			[lo, hi] = [block.start, j];
+			order = [...span(block.end + 1, j), ...blockIdx];
+		} else if (next.type === 'container' && !isBlockContainer) {
+			newParent = j;
+			[lo, hi] = [block.start, j];
+			order = [...span(block.end + 1, j), ...blockIdx];
+		} else {
+			const sib = siblingBlock(structure, n, hidden, block, 1);
+			if (!sib) return null;
+			[lo, hi] = [block.start, sib.end];
+			order = [...span(block.end + 1, sib.end), ...blockIdx];
+		}
+		start = block.start + (hi - block.end);
+	} else {
+		const prev = els[j];
+		const prevStart = structure.startOf.get(j);
+		if (prev.type === 'container' && j === level) {
+			// The parent's container: leave before it
+			newParent = structure.parent[level];
+			[lo, hi] = [j, block.end];
+			order = [...blockIdx, ...span(j, block.start - 1)];
+			start = j;
+		} else if (prevStart !== undefined && !isBlockContainer) {
+			newParent = prevStart;
+			[lo, hi] = [j, block.end];
+			order = [...blockIdx, ...span(j, block.start - 1)];
+			start = j;
+		} else {
+			const sib = siblingBlock(structure, n, hidden, block, -1);
+			if (!sib) return null;
+			[lo, hi] = [sib.start, block.end];
+			order = [...blockIdx, ...span(sib.start, block.start - 1)];
+			start = sib.start;
+		}
+	}
+	// A block entering a container before the container's own start is the parent exit above
+	if (newParent === level) {
+		return { edit: reorderEdit(source, result, lo, hi, order), start };
+	}
+	const from = contextOffset(els, structure, level);
+	const to = contextOffset(els, structure, newParent);
+	const patches = new Map<number, string>();
+	for (const i of direct) {
+		const moved = shiftedElement(els[i], from.x - to.x, from.y - to.y);
+		if (moved) patches.set(i, serializeElement(moved));
+	}
+	return { edit: reorderEdit(source, result, lo, hi, order, patches), start };
+}
+
+/** The blocks from `a` to `b` as one run, or null when they sit in different containers */
+export function selectionBlock(
+	structure: ContainerStructure,
+	count: number,
+	a: number,
+	b: number,
+): ElementBlock | null {
+	if (structure.parent[a] !== structure.parent[b]) return null;
+	const ba = blockOf(structure, count, a);
+	const bb = blockOf(structure, count, b);
+	return {
+		start: Math.min(ba.start, bb.start),
+		end: Math.max(ba.end, bb.end),
+	};
+}
+
+/** Wraps a run of whole blocks in a new container at their top-left corner, so nothing moves on screen */
+export function groupEdit(
+	source: string,
+	result: ParseResult,
+	structure: ContainerStructure,
+	block: ElementBlock,
+): { edit: SourceEdit; start: number } | null {
+	const els = result.formspec.elements;
+	const level = structure.parent[block.start];
+	for (let i = block.start; i <= block.end; ) {
+		const b = blockOf(structure, els.length, i);
+		if (b.end > block.end || structure.parent[i] !== level) return null;
+		i = b.end + 1;
+	}
+	const direct = span(block.start, block.end).filter(
+		(i) => structure.parent[i] === level,
+	);
+	const placed = direct.filter((i) => 'x' in els[i]);
+	const at = { x: 0, y: 0 };
+	if (placed.length) {
+		at.x = Math.min(...placed.map((i) => (els[i] as { x: number }).x));
+		at.y = Math.min(...placed.map((i) => (els[i] as { y: number }).y));
+	}
+	const slots = result.ranges
+		.slice(block.start, block.end + 1)
+		.map((r) => elementRange(source, r));
+	const sep = source.includes('\n') ? '\n' : '';
+	let text = serializeElement({ type: 'container', x: at.x, y: at.y }) + sep;
+	for (let k = 0; k < slots.length; k++) {
+		const i = block.start + k;
+		const shifted = direct.includes(i)
+			? shiftedElement(els[i], -at.x, -at.y)
+			: null;
+		text += shifted
+			? serializeElement(shifted)
+			: source.slice(slots[k].start, slots[k].end);
+		if (k < slots.length - 1)
+			text += source.slice(slots[k].end, slots[k + 1].start);
+	}
+	text += `${sep}container_end[]`;
+	return {
+		edit: {
+			start: slots[0].start,
+			end: slots[slots.length - 1].end,
+			text,
+		},
+		start: block.start,
+	};
+}
+
+/** Removes a container and its container_end, shifting what it held so it stays where it is on screen */
+export function ungroupEdit(
+	source: string,
+	result: ParseResult,
+	structure: ContainerStructure,
+	index: number,
+): SourceEdit | null {
+	const els = result.formspec.elements;
+	const c = els[index];
+	if (c?.type !== 'container') return null;
+	const edits: SourceEdit[] = [];
+	const del = (i: number) => {
+		const e = elementEdit(source, result, i, null);
+		if (e) edits.push(e);
+	};
+	del(index);
+	const end = structure.endOf.get(index);
+	if (end !== undefined) del(end);
+	const last = end ?? els.length;
+	for (let i = index + 1; i < last; i++) {
+		if (structure.parent[i] !== index) continue;
+		const moved = shiftedElement(els[i], c.x, c.y);
+		const range = result.ranges[i];
+		const pos = range && positionRange(source, range);
+		if (moved && pos && 'x' in moved) {
+			edits.push({
+				...pos,
+				text: `${formatNumber(moved.x)},${formatNumber(moved.y)}`,
+			});
+		}
+	}
+	return mergeEdits(source, edits);
+}
+
 /** Appends a new body element after the last existing element, or after the header when none exist */
 export function appendElementEdit(
 	source: string,
@@ -507,6 +773,91 @@ export function duplicateNames(elements: readonly Element[]): Set<string> {
 	return dups;
 }
 
+/** Inclusive element indices of one element, or of a container with all it holds */
+export interface ElementBlock {
+	start: number;
+	end: number;
+}
+
+export interface ContainerStructure {
+	/** Nesting depth per element; a container and its container_end sit at the outer depth */
+	depth: number[];
+	/** Enclosing container per element, -1 at the top */
+	parent: number[];
+	/** container index -> its container_end index; unclosed containers are absent */
+	endOf: Map<number, number>;
+	/** container_end index -> its container index */
+	startOf: Map<number, number>;
+	/** container_end elements without a container */
+	orphanEnds: Set<number>;
+	/** containers without a container_end */
+	unclosed: Set<number>;
+}
+
+export function containerStructure(
+	elements: readonly Element[],
+): ContainerStructure {
+	const depth: number[] = [];
+	const parent: number[] = [];
+	const endOf = new Map<number, number>();
+	const startOf = new Map<number, number>();
+	const orphanEnds = new Set<number>();
+	const open: number[] = [];
+	for (let i = 0; i < elements.length; i++) {
+		const el = elements[i];
+		if (el.type === 'container_end') {
+			const start = open.pop();
+			if (start === undefined) {
+				orphanEnds.add(i);
+			} else {
+				endOf.set(start, i);
+				startOf.set(i, start);
+			}
+		}
+		depth.push(open.length);
+		parent.push(open.length ? open[open.length - 1] : -1);
+		if (el.type === 'container') open.push(i);
+	}
+	return { depth, parent, endOf, startOf, orphanEnds, unclosed: new Set(open) };
+}
+
+/** The block an element starts: a container runs to its end, or to the last element when unclosed */
+export function blockOf(
+	structure: ContainerStructure,
+	count: number,
+	i: number,
+): ElementBlock {
+	if (i >= count) return { start: i, end: i };
+	if (structure.unclosed.has(i)) return { start: i, end: count - 1 };
+	return { start: i, end: structure.endOf.get(i) ?? i };
+}
+
+/**
+ * The block next to `block` in the list at the same nesting level, or null at the edge.
+ * `hidden` holds indices the list does not show (associated tooltips), which are stepped over.
+ */
+export function siblingBlock(
+	structure: ContainerStructure,
+	count: number,
+	hidden: ReadonlySet<number>,
+	block: ElementBlock,
+	dir: -1 | 1,
+): ElementBlock | null {
+	const level = structure.parent[block.start];
+	let j = dir === -1 ? block.start - 1 : block.end + 1;
+	while (j >= 0 && j < count && hidden.has(j)) j += dir;
+	if (j < 0 || j >= count) return null;
+	const start = structure.startOf.get(j);
+	if (start !== undefined) {
+		// A container_end next to the block is its parent's (down) or a sibling's (up)
+		return dir === -1 && structure.parent[start] === level
+			? blockOf(structure, count, start)
+			: null;
+	}
+	if (structure.parent[j] !== level) return null;
+	return blockOf(structure, count, j);
+}
+
 export interface TooltipAssociations {
 	/** Element index -> its associated tooltip index */
 	byOwner: Map<number, number>;
@@ -524,6 +875,12 @@ export function associatedTooltips(
 ): TooltipAssociations {
 	const byOwner = new Map<number, number>();
 	const hidden = new Set<number>();
+	// Areas are matched where they are on screen, so a tooltip outside the owner's container still pairs
+	const structure = containerStructure(elements);
+	const offsetAt = (i: number) =>
+		contextOffset(elements, structure, structure.parent[i]);
+	const same = (a: number, b: number) =>
+		Math.round(a * 10000) === Math.round(b * 10000);
 
 	const lastByName = new Map<string, number>();
 	const allByName = new Map<string, number[]>();
@@ -549,14 +906,15 @@ export function associatedTooltips(
 		} else {
 			const box = unnamedSizedBox(el);
 			if (box) {
+				const at = offsetAt(i);
 				for (let j = 0; j < elements.length; j++) {
 					if (hidden.has(j)) continue;
 					const tt = elements[j];
+					if (tt.type !== 'tooltip' || tt.mode !== 'area') continue;
+					const ttAt = offsetAt(j);
 					if (
-						tt.type === 'tooltip' &&
-						tt.mode === 'area' &&
-						tt.x === box.x &&
-						tt.y === box.y &&
+						same(tt.x + ttAt.x, box.x + at.x) &&
+						same(tt.y + ttAt.y, box.y + at.y) &&
 						tt.w === box.w &&
 						tt.h === box.h
 					) {

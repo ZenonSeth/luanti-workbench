@@ -201,6 +201,33 @@ export interface AreaTooltip {
 
 export type TooltipElement = ElementTooltip | AreaTooltip;
 
+/** A scroll_container: clips what it holds to W,H, scrolled by the scrollbar of that name */
+export interface ScrollSpec {
+	w: number;
+	h: number;
+	scrollbar: string;
+	/** Verbatim: the engine only warns about values other than vertical/horizontal */
+	orientation: string;
+	/** Raw text, empty or absent for the default of 0.1 */
+	factor?: string;
+	/** Raw text, absent when not given */
+	padding?: string;
+}
+
+/** Offsets the positions of the elements up to its container_end; a scroll_container when `scroll` is set */
+export interface ContainerElement {
+	type: 'container';
+	x: number;
+	y: number;
+	scroll?: ScrollSpec;
+}
+
+/** `scroll` marks a scroll_container_end[] */
+export interface ContainerEndElement {
+	type: 'container_end';
+	scroll?: true;
+}
+
 /** Anything the preview does not model, kept verbatim for serializing */
 export interface RawElement {
 	type: 'raw';
@@ -221,6 +248,8 @@ export type Element =
 	| CheckboxElement
 	| BgcolorElement
 	| TooltipElement
+	| ContainerElement
+	| ContainerEndElement
 	| RawElement;
 
 export interface Formspec {
@@ -278,6 +307,10 @@ const SUPPORTED = new Set([
 	'checkbox',
 	'bgcolor',
 	'tooltip',
+	'container',
+	'container_end',
+	'scroll_container',
+	'scroll_container_end',
 ]);
 
 const HEADER_ELEMENTS = new Set([
@@ -611,6 +644,41 @@ function parseCheckbox(p: Parser, body: string): boolean {
 	return true;
 }
 
+function parseContainer(p: Parser, body: string): boolean {
+	// The engine splits on ',' only, so a ';' ends the Y value
+	const parts = splitEscaped(body, ',');
+	if (parts.length < 2) {
+		p.report(
+			'error',
+			`container: expected X,Y, got ${parts.length} values; skipped`,
+		);
+		return false;
+	}
+	const y = parts[1].includes(';')
+		? parts[1].slice(0, parts[1].indexOf(';'))
+		: parts[1];
+	p.push({ type: 'container', x: atof(parts[0]), y: atof(y) });
+	return true;
+}
+
+function parseScrollContainer(p: Parser, body: string): boolean {
+	const args = p.args('scroll_container', body, 4, 6);
+	if (!args) return false;
+	const pos = p.vec2('scroll_container', 'position', args[0]);
+	const geom = p.vec2('scroll_container', 'size', args[1]);
+	if (!pos || !geom) return false;
+	const scroll: ScrollSpec = {
+		w: geom.x,
+		h: geom.y,
+		scrollbar: args[2],
+		orientation: args[3],
+	};
+	if (args.length > 4) scroll.factor = args[4];
+	if (args.length > 5) scroll.padding = args[5];
+	p.push({ type: 'container', x: pos.x, y: pos.y, scroll });
+	return true;
+}
+
 function parseBgcolor(p: Parser, body: string): boolean {
 	const args = p.args('bgcolor', body, 1, 3);
 	if (!args) return false;
@@ -728,7 +796,17 @@ function parseBodyElement(p: Parser, text: string) {
 	else if (name === 'pwdfield') handled = parsePwdfield(p, body);
 	else if (name === 'set_focus') handled = parseSetFocus(p, body);
 	else if (name === 'checkbox') handled = parseCheckbox(p, body);
-	else if (name === 'bgcolor') handled = parseBgcolor(p, body);
+	else if (name === 'container') handled = parseContainer(p, body);
+	else if (name === 'scroll_container')
+		handled = parseScrollContainer(p, body);
+	else if (name === 'container_end' || name === 'scroll_container_end') {
+		p.push(
+			name === 'container_end'
+				? { type: 'container_end' }
+				: { type: 'container_end', scroll: true },
+		);
+		handled = true;
+	} else if (name === 'bgcolor') handled = parseBgcolor(p, body);
 	else if (name === 'tooltip') handled = parseTooltip(p, body);
 	if (handled) return;
 

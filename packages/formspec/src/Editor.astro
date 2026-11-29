@@ -5,9 +5,11 @@ import ChevronDown from '@lucide/astro/icons/chevron-down';
 import ChevronUp from '@lucide/astro/icons/chevron-up';
 import CircleExclamationPoint from '@lucide/astro/icons/circle-exclamation-point';
 import Code from '@lucide/astro/icons/code';
+import Group from '@lucide/astro/icons/group';
 import Monitor from '@lucide/astro/icons/monitor';
 import Plus from '@lucide/astro/icons/plus';
 import TriangleExclamationPoint from '@lucide/astro/icons/triangle-exclamation-point';
+import Ungroup from '@lucide/astro/icons/ungroup';
 import X from '@lucide/astro/icons/x';
 import ThemeSwitcher from '@workbench/ui/ThemeSwitcher.astro';
 import ToolLayout from '@workbench/ui/ToolLayout.astro';
@@ -113,7 +115,7 @@ const SAMPLE = [
 				<code>button</code>, <code>button_exit</code>, <code>button_url</code>, <code>button_url_exit</code>,
 				<code>label</code>, <code>vertlabel</code>, <code>box</code>, <code>field</code>,
 				<code>pwdfield</code>, <code>textarea</code>, <code>textlist</code>, <code>checkbox</code>,
-				<code>set_focus</code> and <code>tooltip</code>. Other elements
+				<code>set_focus</code>, <code>tooltip</code>, <code>container</code> and <code>scroll_container</code>. Other elements
 				are listed under the source as not shown yet. Before formspec_version 3 the engine draws boxes behind buttons
 				and labels after everything else.
 			</p>
@@ -200,7 +202,9 @@ const SAMPLE = [
 										name={`fs_${key}_x`}
 										data-header={key}
 										type="number"
-										step="any"
+										min="0"
+										max="1"
+										step="0.1"
 										placeholder={placeholder}
 										class="input input-sm"
 									/>
@@ -211,7 +215,9 @@ const SAMPLE = [
 										name={`fs_${key}_y`}
 										data-header={key}
 										type="number"
-										step="any"
+										min="0"
+										max="1"
+										step="0.1"
 										placeholder={placeholder}
 										class="input input-sm"
 									/>
@@ -412,6 +418,26 @@ const SAMPLE = [
 						disabled
 					>
 						<ChevronDown size={16} aria-hidden="true" />
+					</button>
+					<button
+						type="button"
+						id="group-element"
+						class="btn btn-sm btn-square btn-outline border-base-300 bg-base-100"
+						title="Group: wrap the selection in a container (Shift-click selects a run)"
+						aria-label="Group"
+						disabled
+					>
+						<Group size={16} aria-hidden="true" />
+					</button>
+					<button
+						type="button"
+						id="ungroup-element"
+						class="btn btn-sm btn-square btn-outline border-base-300 bg-base-100"
+						title="Ungroup: remove the container, keep what is in it"
+						aria-label="Ungroup"
+						disabled
+					>
+						<Ungroup size={16} aria-hidden="true" />
 					</button>
 					<button
 						type="button"
@@ -666,6 +692,65 @@ const SAMPLE = [
 						</label>
 					</div>
 
+					<div id="props-container" class="hidden flex-col gap-2">
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Type</span>
+							<select name="cntType" class="select select-sm">
+								<option value="container">Plain</option>
+								<option value="scroll">Scrolling</option>
+							</select>
+						</label>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">X</span>
+								<input name="cntX" type="number" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Y</span>
+								<input name="cntY" type="number" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<div id="props-scroll" class="hidden flex-col gap-2">
+							<div class="grid grid-cols-2 gap-2">
+								<label class="flex flex-col gap-1">
+									<span class="label text-xs">W</span>
+									<input name="cntW" type="number" step="any" min="0" class="input input-sm" />
+								</label>
+								<label class="flex flex-col gap-1">
+									<span class="label text-xs">H</span>
+									<input name="cntH" type="number" step="any" min="0" class="input input-sm" />
+								</label>
+							</div>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Scrollbar name</span>
+								<input name="cntBar" type="text" spellcheck="false" class="input input-sm font-mono" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Orientation</span>
+								<select name="cntOrient" class="select select-sm">
+									<option value="vertical">vertical</option>
+									<option value="horizontal">horizontal</option>
+								</select>
+							</label>
+							<div class="grid grid-cols-2 gap-2">
+								<label class="flex flex-col gap-1">
+									<span class="label text-xs">Scroll factor</span>
+									<input name="cntFactor" type="text" placeholder="0.1" spellcheck="false" class="input input-sm" />
+								</label>
+								<label class="flex flex-col gap-1">
+									<span class="label text-xs">Content padding</span>
+									<input name="cntPad" type="text" spellcheck="false" class="input input-sm" />
+								</label>
+							</div>
+							<span class="text-xs opacity-60">
+								Clips what it holds to W x H. Needs a scrollbar[] with the same name. The preview does not scroll.
+							</span>
+						</div>
+						<span class="text-xs opacity-60">
+							Moves everything up to its end element. Drag the outline in the preview to move it.
+						</span>
+					</div>
+
 					<div id="props-set-focus" class="hidden flex-col gap-2">
 						<label class="flex flex-col gap-1">
 							<span class="label text-xs">Target element name</span>
@@ -845,22 +930,30 @@ const SAMPLE = [
 		associatedTooltips,
 		type BoxGeom,
 		bgcolorEdit,
+		blockOf,
+		type ContainerStructure,
+		containerStructure,
+		contextOffset,
+		type ElementBlock,
 		duplicateNames,
 		ELEMENT_DEFAULTS,
 		elementEdit,
 		elementName,
 		elementRange,
 		geomRange,
+		groupEdit,
 		headerEdit,
 		mapOffset,
 		mergeEdits,
-		moveElementEdit,
+		moveStepEdit,
 		positionRange,
 		type ResizeSide,
 		resizeBox,
+		selectionBlock,
 		type SourceEdit,
 		snap,
 		type TooltipAssociations,
+		ungroupEdit,
 		unnamedSizedBox,
 	} from './lib/edit';
 	import {
@@ -890,6 +983,7 @@ const SAMPLE = [
 		type ParseResult,
 		parseFormspec,
 		type TextlistElement,
+		type ScrollSpec,
 		type TooltipElement,
 	} from './lib/parse';
 	import { type CheckboxImages, FONT_FAMILY, renderFormspec } from './lib/render';
@@ -919,8 +1013,11 @@ const SAMPLE = [
 	const moveElementUpBtn = $<HTMLButtonElement>('#move-element-up');
 	const moveElementDownBtn = $<HTMLButtonElement>('#move-element-down');
 	const deleteElementBtn = $<HTMLButtonElement>('#delete-element');
+	const ungroupElementBtn = $<HTMLButtonElement>('#ungroup-element');
+	const groupElementBtn = $<HTMLButtonElement>('#group-element');
 	const elementProps = $<HTMLFormElement>('#element-props');
 	const propsEmpty = $('#props-empty');
+	const emptyText = propsEmpty.textContent ?? '';
 	const propsRaw = $('#props-raw');
 	const propsButton = $('#props-button');
 	const propsBtnNameConflict = $('#props-btn-name-conflict');
@@ -936,6 +1033,8 @@ const SAMPLE = [
 	const propsTextlist = $('#props-textlist');
 	const propsTlNameConflict = $('#props-tl-name-conflict');
 	const propsCheckbox = $('#props-checkbox');
+	const propsContainer = $('#props-container');
+	const propsScroll = $('#props-scroll');
 	const propsCbNameConflict = $('#props-cb-name-conflict');
 	const propsSetFocus = $('#props-set-focus');
 	const propsTooltip = $('#props-tooltip');
@@ -1078,6 +1177,7 @@ const SAMPLE = [
 	let parsedSource = '';
 	let assoc: TooltipAssociations = { byOwner: new Map(), hidden: new Set() };
 	let dupNames = new Set<string>();
+	let structure: ContainerStructure = containerStructure([]);
 	let layout: Layout;
 	/** Element indices under the pointer and holding the press, as the GUI environment tracks them */
 	let hovered: number | null = null;
@@ -1096,6 +1196,10 @@ const SAMPLE = [
 	let editHovered: number | null = null;
 	let hoveredHandle: ResizeSide | null = null;
 	let selected: number | null = null;
+	/** A run of whole blocks selected together (selected is its start), or null for one element */
+	let multi: ElementBlock | null = null;
+	/** Where Shift-click extends from */
+	let anchor: number | null = null;
 	let drag: {
 		i: number;
 		pointerId: number;
@@ -1112,8 +1216,9 @@ const SAMPLE = [
 		return cssWidth ? canvas.width / cssWidth : 1;
 	};
 
-	function hasSize(el: FormspecElement | undefined): el is FormspecElement & BoxGeom {
-		if (!el) return false;
+	/** Position and size of an element that can be resized by its handles */
+	function geomOf(el: FormspecElement | undefined): BoxGeom | null {
+		if (!el) return null;
 		if (
 			isButtonElement(el) ||
 			el.type === 'box' ||
@@ -1122,11 +1227,14 @@ const SAMPLE = [
 			el.type === 'textarea' ||
 			el.type === 'textlist'
 		)
-			return true;
-		if (el.type === 'tooltip' && el.mode === 'area') return true;
-		if (el.type === 'label') return el.w !== undefined && el.h !== undefined && (el.w !== 0 || el.h !== 0);
-		return false;
+			return el;
+		if (el.type === 'tooltip' && el.mode === 'area') return el;
+		if (el.type === 'container' && el.scroll) return { x: el.x, y: el.y, w: el.scroll.w, h: el.scroll.h };
+		if (el.type === 'label' && el.w !== undefined && el.h !== undefined && (el.w !== 0 || el.h !== 0))
+			return { x: el.x, y: el.y, w: el.w, h: el.h };
+		return null;
 	}
+	const hasSize = (el: FormspecElement | undefined) => geomOf(el) !== null;
 
 	const RESIZE_SIDES: readonly ResizeSide[] = ['n', 'e', 's', 'w'];
 
@@ -1146,7 +1254,7 @@ const SAMPLE = [
 	}
 
 	function handleAt(x: number, y: number): ResizeSide | null {
-		if (selected === null || !hasSize(shownFormspec().elements[selected])) return null;
+		if (selected === null || multi || !hasSize(shownFormspec().elements[selected])) return null;
 		const box = editBox(layout, selected);
 		if (!box) return null;
 		const hitR = 11 * canvasScale();
@@ -1281,12 +1389,21 @@ const SAMPLE = [
 		}
 		const hoverBox = editHovered !== null && editHovered !== selected ? editBox(layout, editHovered) : null;
 		if (hoverBox) outline(hoverBox, 'rgba(255, 255, 255, 0.7)', true);
-		const selectedBox = selected !== null ? editBox(layout, selected) : null;
+		const selectedBox = selected !== null && !multi ? editBox(layout, selected) : null;
 		if (selectedBox) {
 			outline(selectedBox, '#ffffff', false);
 		}
+		if (multi) {
+			for (let i = multi.start; i <= multi.end; i++) {
+				if (assoc.hidden.has(i) || layout.elements[i]?.kind === 'container') continue;
+				const box = editBox(layout, i);
+				if (box) outline(box, '#ffffff', false);
+			}
+		}
 		if (drag?.moved) {
-			drawAlignedSides(alignedSides(layout, drag.i, drag.side, assoc.hidden));
+			const own = layout.elements[drag.i];
+			const skip = own?.kind === 'container' ? new Set([...assoc.hidden, ...own.members]) : assoc.hidden;
+			drawAlignedSides(alignedSides(layout, drag.i, drag.side, skip));
 		}
 		if (selectedBox && selected !== null && hasSize(shownFormspec().elements[selected])) {
 			drawResizeHandles(selectedBox);
@@ -1300,7 +1417,11 @@ const SAMPLE = [
 		const elements = fs.elements.slice();
 		const el = elements[drag.i];
 		elements[drag.i] = (
-			drag.side ? { ...el, ...drag.cur } : { ...el, x: drag.cur.x, y: drag.cur.y }
+			el.type === 'container' && el.scroll && drag.side
+				? { ...el, x: drag.cur.x, y: drag.cur.y, scroll: { ...el.scroll, w: drag.cur.w, h: drag.cur.h } }
+				: drag.side
+					? { ...el, ...drag.cur }
+					: { ...el, x: drag.cur.x, y: drag.cur.y }
 		) as FormspecElement;
 		return { ...fs, elements };
 	}
@@ -1349,6 +1470,8 @@ const SAMPLE = [
 
 	function select(i: number | null, reveal: boolean) {
 		selected = i;
+		anchor = i;
+		multi = null;
 		const mark = renderMark();
 		if (reveal) mark?.scrollIntoView({ block: 'nearest' });
 		syncElementsPanel(reveal);
@@ -1356,6 +1479,14 @@ const SAMPLE = [
 	}
 
 	/** Replaces source text, as one undoable edit when the source can take focus */
+	function selectRun(block: ElementBlock) {
+		selected = block.start;
+		multi = block;
+		renderMark();
+		syncElementsPanel(false);
+		draw();
+	}
+
 	function replaceSource(edit: SourceEdit, focus: boolean) {
 		const prev = document.activeElement;
 		if (focus) source.focus({ preventScroll: true });
@@ -1427,8 +1558,15 @@ const SAMPLE = [
 			case 'position':
 			case 'anchor':
 			case 'padding': {
-				const x = fieldNumber(`fs_${group}_x`);
-				const y = fieldNumber(`fs_${group}_y`);
+				const clamped = (axis: string) => {
+					const n = fieldNumber(`fs_${group}_${axis}`);
+					if (n === undefined || !Number.isFinite(n)) return n;
+					const c = Math.min(1, Math.max(0, n));
+					if (c !== n) field(`fs_${group}_${axis}`).value = formatNumber(c);
+					return c;
+				};
+				const x = clamped('x');
+				const y = clamped('y');
 				if (x === undefined && y === undefined) return null;
 				const v = { x: x ?? VEC_DEFAULTS[group].x, y: y ?? VEC_DEFAULTS[group].y };
 				if (!Number.isFinite(v.x) || !Number.isFinite(v.y)) return undefined;
@@ -1465,8 +1603,33 @@ const SAMPLE = [
 	/** Element indices shown in the Elements list (omits form-level bgcolor[] and associated tooltips) */
 	const listedIndices = (): number[] =>
 		parsed.formspec.elements
-			.map((el, i) => (el.type === 'bgcolor' || assoc.hidden.has(i) ? -1 : i))
+			.map((el, i) =>
+				el.type === 'bgcolor' || assoc.hidden.has(i) || structure.startOf.has(i) ? -1 : i,
+			)
 			.filter((i) => i !== -1);
+
+	/** Indices the list steps over when moving: what it does not show, bgcolor[] included */
+	const unlistedIndices = (): Set<number> =>
+		new Set(
+			parsed.formspec.elements.flatMap((el, i) =>
+				el.type === 'bgcolor' || assoc.hidden.has(i) ? [i] : [],
+			),
+		);
+
+	const blockAt = (i: number) => blockOf(structure, parsed.formspec.elements.length, i);
+
+	/** What the list buttons act on: the selected run, or the selected element with all it holds */
+	const selectedBlock = (): ElementBlock | null =>
+		multi ?? (selected === null ? null : blockAt(selected));
+
+	const stepOf = (dir: -1 | 1) => {
+		const block = selectedBlock();
+		return block && moveStepEdit(source.value, parsed, structure, unlistedIndices(), block, dir);
+	};
+
+	/** Where the coordinates of element i are measured from, i being -1 for the top of the form */
+	const contextOf = (i: number) =>
+		contextOffset(parsed.formspec.elements, structure, i < 0 ? -1 : structure.parent[i]);
 
 	function elementSummary(el: FormspecElement): string {
 		switch (el.type) {
@@ -1500,40 +1663,52 @@ const SAMPLE = [
 				if (el.mode === 'name') return text ? `${el.name}: ${text}` : el.name || '(empty)';
 				return text || '(empty)';
 			}
+			case 'container':
+				return el.scroll
+					? `scroll ${formatNumber(el.x)}, ${formatNumber(el.y)} (${el.scroll.scrollbar})`
+					: `${formatNumber(el.x)}, ${formatNumber(el.y)}`;
 			case 'raw':
 				return el.body.replace(/\s+/g, ' ');
+			case 'container_end':
 			case 'bgcolor':
 				return '';
 		}
 	}
 
-	function moveElement(from: number, to: number) {
-		const edit = moveElementEdit(source.value, parsed, from, to);
-		if (!edit) return;
-		replaceSource(edit, true);
-		select(to, true);
+	/** One step: past a neighbor, into a container it meets, or out of the one it is in */
+	function moveSelectedElement(delta: -1 | 1) {
+		const block = selectedBlock();
+		const moved = stepOf(delta);
+		if (!block || !moved) return;
+		const length = block.end - block.start;
+		const wasRun = multi !== null;
+		replaceSource(moved.edit, true);
+		select(moved.start, true);
+		if (wasRun) selectRun({ start: moved.start, end: moved.start + length });
 	}
 
-	function moveSelectedElement(delta: -1 | 1) {
-		if (selected === null) return;
-		const indices = listedIndices();
-		const pos = indices.indexOf(selected);
-		const target = indices[pos + delta];
-		if (pos === -1 || target === undefined) return;
-		moveElement(selected, target);
+	function groupSelection() {
+		const block = selectedBlock();
+		const grouped = block && groupEdit(source.value, parsed, structure, block);
+		if (!grouped) return;
+		replaceSource(grouped.edit, true);
+		select(grouped.start, true);
 	}
 
 	function deleteSelectedElement() {
-		if (selected === null) return;
-		const indices = listedIndices();
-		if (!indices.includes(selected)) return;
+		const block = selectedBlock();
+		if (!block || selected === null) return;
+		if (!listedIndices().includes(selected)) return;
+		const doomed = new Set<number>();
+		for (let i = block.start; i <= block.end; i++) {
+			doomed.add(i);
+			const ttIdx = assoc.byOwner.get(i);
+			if (ttIdx !== undefined) doomed.add(ttIdx);
+		}
 		const edits: SourceEdit[] = [];
-		const main = elementEdit(source.value, parsed, selected, null);
-		if (main) edits.push(main);
-		const ttIdx = assoc.byOwner.get(selected);
-		if (ttIdx !== undefined) {
-			const ttDel = elementEdit(source.value, parsed, ttIdx, null);
-			if (ttDel) edits.push(ttDel);
+		for (const i of doomed) {
+			const del = elementEdit(source.value, parsed, i, null);
+			if (del) edits.push(del);
 		}
 		const merged = mergeEdits(source.value, edits);
 		if (!merged) return;
@@ -1561,6 +1736,17 @@ const SAMPLE = [
 	moveElementDownBtn.addEventListener('click', () => moveSelectedElement(1));
 	deleteElementBtn.addEventListener('click', deleteSelectedElement);
 
+	function ungroupSelectedElement() {
+		if (selected === null) return;
+		const at = selected;
+		const edit = ungroupEdit(source.value, parsed, structure, at);
+		if (!edit) return;
+		replaceSource(edit, true);
+		select(at < parsed.formspec.elements.length ? at : null, true);
+	}
+	ungroupElementBtn.addEventListener('click', ungroupSelectedElement);
+	groupElementBtn.addEventListener('click', groupSelection);
+
 	function renderElementsList(reveal = false) {
 		const indices = listedIndices();
 		elementsEmpty.classList.toggle('hidden', indices.length > 0);
@@ -1569,19 +1755,32 @@ const SAMPLE = [
 			const el = parsed.formspec.elements[idx];
 			const row = elementRowTpl.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
 			const selectBtn = row.querySelector<HTMLButtonElement>('[data-select]')!;
-			const isSelected = idx === selected;
+			const isSelected = multi ? idx >= multi.start && idx <= multi.end : idx === selected;
 			selectBtn.classList.toggle('border-primary', isSelected);
 			selectBtn.classList.toggle('border-transparent', !isSelected);
+			row.style.paddingLeft = `${structure.depth[idx] * 14}px`;
 			row.querySelector('[data-el-type]')!.textContent = el.type === 'raw' ? el.name : el.type;
 			row.querySelector('[data-el-summary]')!.textContent = elementSummary(el);
-			selectBtn.addEventListener('click', () => select(idx, true));
+			selectBtn.addEventListener('click', (e) => {
+				const from = anchor ?? selected;
+				const run =
+					e.shiftKey && from !== null
+						? selectionBlock(structure, parsed.formspec.elements.length, from, idx)
+						: null;
+				if (run && run.end > run.start) selectRun(run);
+				else select(idx, true);
+			});
 			if (isSelected) selectedRow = row;
 			return row;
 		});
 		elementsList.replaceChildren(...rows);
 		const selectedPos = selected === null ? -1 : indices.indexOf(selected);
-		moveElementUpBtn.disabled = selectedPos <= 0;
-		moveElementDownBtn.disabled = selectedPos === -1 || selectedPos >= indices.length - 1;
+		moveElementUpBtn.disabled = selectedPos === -1 || !stepOf(-1);
+		moveElementDownBtn.disabled = selectedPos === -1 || !stepOf(1);
+		const block = selectedBlock();
+		groupElementBtn.disabled = !block || !groupEdit(source.value, parsed, structure, block);
+		ungroupElementBtn.disabled =
+			multi !== null || selected === null || parsed.formspec.elements[selected]?.type !== 'container';
 		deleteElementBtn.disabled = selectedPos === -1;
 		if (reveal && selectedRow) (selectedRow as HTMLElement).scrollIntoView({ block: 'nearest' });
 	}
@@ -1593,8 +1792,10 @@ const SAMPLE = [
 	}
 
 	function syncPropsFields() {
-		const el = selected === null ? undefined : parsed.formspec.elements[selected];
+		const el = selected === null || multi ? undefined : parsed.formspec.elements[selected];
 		const showEmpty = !el || el.type === 'bgcolor';
+		const runCount = multi ? listedIndices().filter((i) => i >= multi!.start && i <= multi!.end).length : 0;
+		propsEmpty.textContent = multi ? `${runCount} elements selected. Move, Group and Delete act on all of them.` : emptyText;
 		const showRaw = el?.type === 'raw';
 		const showButton = isButtonElement(el);
 		const showLabel = el?.type === 'label' || el?.type === 'vertlabel';
@@ -1602,6 +1803,7 @@ const SAMPLE = [
 		const showField = el?.type === 'field' || el?.type === 'pwdfield' || el?.type === 'textarea';
 		const showTextlist = el?.type === 'textlist';
 		const showCheckbox = el?.type === 'checkbox';
+		const showContainer = el?.type === 'container';
 		const showSetFocus = el?.type === 'set_focus';
 		const showTooltip = el?.type === 'tooltip';
 		const showElTooltip = supportsAssociatedTooltip(el);
@@ -1620,6 +1822,8 @@ const SAMPLE = [
 		propsTextlist.classList.toggle('flex', showTextlist);
 		propsCheckbox.classList.toggle('hidden', !showCheckbox);
 		propsCheckbox.classList.toggle('flex', showCheckbox);
+		propsContainer.classList.toggle('hidden', !showContainer);
+		propsContainer.classList.toggle('flex', showContainer);
 		propsSetFocus.classList.toggle('hidden', !showSetFocus);
 		propsSetFocus.classList.toggle('flex', showSetFocus);
 		propsTooltip.classList.toggle('hidden', !showTooltip);
@@ -1698,6 +1902,22 @@ const SAMPLE = [
 		} else if (el?.type === 'set_focus') {
 			propField('sfName').value = el.name;
 			(propField('sfForce') as HTMLInputElement).checked = Boolean(el.force && el.force !== 'false');
+		} else if (el?.type === 'container') {
+			propField('cntX').value = formatNumber(el.x);
+			propField('cntY').value = formatNumber(el.y);
+			const sc = el.scroll;
+			propsScroll.classList.toggle('hidden', !sc);
+			propsScroll.classList.toggle('flex', Boolean(sc));
+			propField('cntType').value = sc ? 'scroll' : 'container';
+			propField('cntW').value = formatNumber(sc?.w ?? 4);
+			propField('cntH').value = formatNumber(sc?.h ?? 4);
+			propField('cntBar').value = sc?.scrollbar ?? 'scroll';
+			const orient = propField('cntOrient') as HTMLSelectElement;
+			const want = sc?.orientation ?? 'vertical';
+			if (![...orient.options].some((o) => o.value === want)) orient.add(new Option(want, want));
+			orient.value = want;
+			propField('cntFactor').value = sc?.factor ?? '';
+			propField('cntPad').value = sc?.padding ?? '';
 		} else if (el?.type === 'tooltip') {
 			const isArea = el.mode === 'area';
 			propsTtArea.classList.toggle('hidden', !isArea);
@@ -1894,6 +2114,35 @@ const SAMPLE = [
 				? { type: 'checkbox', x, y, name, label }
 				: { type: 'checkbox', x, y, name, label, selected };
 		}
+		if (el.type === 'container') {
+			const x = propNumber('cntX');
+			const y = propNumber('cntY');
+			if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+			if (propField('cntType').value !== 'scroll') return { type: 'container', x, y };
+			const w = propNumber('cntW');
+			const h = propNumber('cntH');
+			const scrollbar = propField('cntBar').value;
+			const factor = propField('cntFactor').value.trim();
+			const padding = propField('cntPad').value.trim();
+			if (
+				w === undefined ||
+				h === undefined ||
+				!(w >= 0) ||
+				!(h >= 0) ||
+				!Number.isFinite(w) ||
+				!Number.isFinite(h) ||
+				/[[\];]/.test(scrollbar + factor + padding)
+			)
+				return undefined;
+			const scroll: ScrollSpec = { w, h, scrollbar, orientation: propField('cntOrient').value };
+			if (padding !== '') {
+				scroll.factor = factor;
+				scroll.padding = padding;
+			} else if (factor !== '') {
+				scroll.factor = factor;
+			}
+			return { type: 'container', x, y, scroll };
+		}
 		if (el.type === 'set_focus') {
 			const name = propField('sfName').value;
 			const force = (propField('sfForce') as HTMLInputElement).checked;
@@ -1941,6 +2190,14 @@ const SAMPLE = [
 			if (mainEdit && source.value.slice(mainEdit.start, mainEdit.end) !== mainEdit.text) {
 				edits.push(mainEdit);
 			}
+			if (next.type === 'container') {
+				const endIdx = structure.endOf.get(idx);
+				if (endIdx !== undefined) {
+					const nextEnd: FormspecElement = next.scroll ? { type: 'container_end', scroll: true } : { type: 'container_end' };
+					const endEdit = elementEdit(source.value, parsed, endIdx, serializeElement(nextEnd));
+					if (endEdit && source.value.slice(endEdit.start, endEdit.end) !== endEdit.text) edits.push(endEdit);
+				}
+			}
 			if (supportsAssociatedTooltip(next)) {
 				const ttIdx = assoc.byOwner.get(idx);
 				const ttText = propField('elTtText').value;
@@ -1954,14 +2211,19 @@ const SAMPLE = [
 					if (colors) {
 						const nextName = elementName(next);
 						const nextBox = unnamedSizedBox(next);
+						// A tooltip that exists keeps its container; a new one goes at the top of the form
+						const from = contextOf(idx);
+						const to = ttIdx === undefined ? { x: 0, y: 0 } : contextOf(ttIdx);
+						const dx = from.x - to.x;
+						const dy = from.y - to.y;
 						const nextTt: TooltipElement | null = nextName
 							? { type: 'tooltip', mode: 'name', name: nextName, text: ttText, ...colors }
 							: nextBox
 									? {
 											type: 'tooltip',
 											mode: 'area',
-											x: nextBox.x,
-											y: nextBox.y,
+											x: nextBox.x + dx,
+											y: nextBox.y + dy,
 											w: nextBox.w,
 											h: nextBox.h,
 											text: ttText,
@@ -2011,25 +2273,32 @@ const SAMPLE = [
 
 	function commitDrag(i: number, side: ResizeSide | null, cur: BoxGeom, focus: boolean) {
 		const edits: SourceEdit[] = [];
-		const pushGeomEdit = (index: number) => {
+		// The tooltip may sit in another container than its element
+		const pushGeomEdit = (index: number, dx = 0, dy = 0) => {
 			const range = parsed.ranges[index];
 			if (!range) return;
+			const x = cur.x + dx;
+			const y = cur.y + dy;
 			if (side) {
 				const geom = geomRange(source.value, range);
 				if (geom) {
-					const text = `${formatNumber(cur.x)},${formatNumber(cur.y)};${formatNumber(cur.w)},${formatNumber(cur.h)}`;
+					const text = `${formatNumber(x)},${formatNumber(y)};${formatNumber(cur.w)},${formatNumber(cur.h)}`;
 					edits.push({ ...geom, text });
 				}
 				return;
 			}
 			const pos = positionRange(source.value, range);
-			if (pos) edits.push({ ...pos, text: `${formatNumber(cur.x)},${formatNumber(cur.y)}` });
+			if (pos) edits.push({ ...pos, text: `${formatNumber(x)},${formatNumber(y)}` });
 		};
 		pushGeomEdit(i);
 		const ttIdx = assoc.byOwner.get(i);
 		if (ttIdx !== undefined) {
 			const tt = parsed.formspec.elements[ttIdx];
-			if (tt?.type === 'tooltip' && tt.mode === 'area') pushGeomEdit(ttIdx);
+			if (tt?.type === 'tooltip' && tt.mode === 'area') {
+				const from = contextOf(i);
+				const to = contextOf(ttIdx);
+				pushGeomEdit(ttIdx, from.x - to.x, from.y - to.y);
+			}
 		}
 		const merged = mergeEdits(source.value, edits);
 		if (merged) replaceSource(merged, focus);
@@ -2050,14 +2319,22 @@ const SAMPLE = [
 		draw();
 	}
 
+	/** The selected container when the point is inside its outline and no element is there */
+	function containerGrab(p: { x: number; y: number }): number | null {
+		if (selected === null || multi || parsed.formspec.elements[selected]?.type !== 'container') return null;
+		const box = editBox(layout, selected);
+		return box && p.x >= box.x1 && p.x <= box.x2 && p.y >= box.y1 && p.y <= box.y2 ? selected : null;
+	}
+
 	function editDown(e: PointerEvent) {
 		const p = canvasPoint(e);
 		const handle = handleAt(p.x, p.y);
 		if (handle && selected !== null) {
 			const el = parsed.formspec.elements[selected];
-			if (hasSize(el)) {
+			const geom = geomOf(el);
+			if (geom) {
 				canvas.setPointerCapture(e.pointerId);
-				const start: BoxGeom = { x: el.x, y: el.y, w: el.w, h: el.h };
+				const start: BoxGeom = { ...geom };
 				drag = {
 					i: selected,
 					pointerId: e.pointerId,
@@ -2073,6 +2350,26 @@ const SAMPLE = [
 			}
 		}
 		const i = editElementAt(layout, p.x, p.y, assoc.hidden);
+		const grabbed = i === null ? containerGrab(p) : null;
+		if (grabbed !== null) {
+			const c = parsed.formspec.elements[grabbed];
+			if (c?.type === 'container') {
+				canvas.setPointerCapture(e.pointerId);
+				const start: BoxGeom = { x: c.x, y: c.y, w: 0, h: 0 };
+				drag = {
+					i: grabbed,
+					pointerId: e.pointerId,
+					startX: p.x,
+					startY: p.y,
+					side: null,
+					start,
+					cur: { ...start },
+					moved: false,
+				};
+				setEditHover(null, null);
+				return;
+			}
+		}
 		editHovered = i;
 		hoveredHandle = null;
 		const el = i === null ? null : parsed.formspec.elements[i];
@@ -2081,8 +2378,8 @@ const SAMPLE = [
 			const start: BoxGeom = {
 				x: el.x,
 				y: el.y,
-				w: hasSize(el) ? el.w : 0,
-				h: hasSize(el) ? el.h : 0,
+				w: geomOf(el)?.w ?? 0,
+				h: geomOf(el)?.h ?? 0,
 			};
 			drag = {
 				i,
@@ -2102,7 +2399,9 @@ const SAMPLE = [
 		if (!drag || e.pointerId !== drag.pointerId) {
 			const p = canvasPoint(e);
 			const handle = handleAt(p.x, p.y);
-			setEditHover(handle ? selected : editElementAt(layout, p.x, p.y, assoc.hidden), handle);
+			const over = handle ? selected : editElementAt(layout, p.x, p.y, assoc.hidden);
+			setEditHover(over, handle);
+			if (over === null && containerGrab(p) !== null) canvas.style.cursor = 'move';
 			return;
 		}
 		const p = canvasPoint(e);
@@ -2329,12 +2628,15 @@ const SAMPLE = [
 		parsed = parseFormspec(source.value);
 		parsedSource = source.value;
 		assoc = associatedTooltips(parsed.formspec.elements);
+		structure = containerStructure(parsed.formspec.elements);
 		dupNames = duplicateNames(parsed.formspec.elements);
 		// Follow the selected element through the edit, by where it starts in the source
 		const start = oldStart === undefined ? null : mapOffset(before, source.value, oldStart);
 		const i =
 			start === null ? -1 : parsed.ranges.findIndex((r) => elementRange(source.value, r).start === start);
 		selected = i === -1 ? null : i;
+		anchor = selected;
+		multi = null;
 		hovered = null;
 		pressed = null;
 		previewFocus = undefined;

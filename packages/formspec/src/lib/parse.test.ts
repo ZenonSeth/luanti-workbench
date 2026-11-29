@@ -374,3 +374,69 @@ describe('serializeFormspec', () => {
 		expect(out).toBe('formspec_version[2]\nsize[4.5,3]\nbutton[1,2;1,1;a;b]');
 	});
 });
+
+describe('container elements', () => {
+	it('parses and serializes container and container_end', () => {
+		const src =
+			'formspec_version[6]size[8,6]container[1.5,-2]label[0,0;a]container_end[]';
+		const { formspec, diagnostics } = parseFormspec(src);
+		expect(diagnostics).toEqual([]);
+		expect(formspec.elements.map((e) => e.type)).toEqual([
+			'container',
+			'label',
+			'container_end',
+		]);
+		expect(formspec.elements[0]).toEqual({ type: 'container', x: 1.5, y: -2 });
+		expect(serializeFormspec(formspec).split('\n').slice(2)).toEqual([
+			'container[1.5,-2]',
+			'label[0,0;a]',
+			'container_end[]',
+		]);
+	});
+
+	it('parses a scroll_container as a container with scroll and round-trips it', () => {
+		const srcs = [
+			'scroll_container[1,2;3,4;sb;vertical]',
+			'scroll_container[1,2;3,4;sb;horizontal;0.5]',
+			'scroll_container[1,2;3,4;sb;vertical;;0.25]',
+		];
+		for (const s of srcs) {
+			const src = `formspec_version[6]size[8,6]${s}label[0,0;a]scroll_container_end[]`;
+			const { formspec, diagnostics } = parseFormspec(src);
+			expect(diagnostics).toEqual([]);
+			expect(formspec.elements[0].type).toBe('container');
+			expect(formspec.elements[2]).toEqual({
+				type: 'container_end',
+				scroll: true,
+			});
+			expect(serializeFormspec(formspec).split('\n').slice(2)).toEqual([
+				s,
+				'label[0,0;a]',
+				'scroll_container_end[]',
+			]);
+		}
+		const first = parseFormspec(
+			`formspec_version[6]${srcs[0]}`,
+		).formspec.elements[0];
+		expect(first).toEqual({
+			type: 'container',
+			x: 1,
+			y: 2,
+			scroll: { w: 3, h: 4, scrollbar: 'sb', orientation: 'vertical' },
+		});
+	});
+
+	it('keeps a container with a missing Y raw and reports it', () => {
+		const { formspec, diagnostics } = parseFormspec(
+			'formspec_version[6]container[1]',
+		);
+		expect(formspec.elements[0]).toEqual({
+			type: 'raw',
+			name: 'container',
+			body: '1',
+		});
+		expect(diagnostics.map((d) => d.message).join()).toContain(
+			'container: expected X,Y',
+		);
+	});
+});
