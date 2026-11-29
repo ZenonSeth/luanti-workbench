@@ -8,6 +8,8 @@ import {
 	elementAt,
 	layoutFormspec,
 	type Screen,
+	tooltipAt,
+	tooltipRect,
 } from './layout';
 import { parseFormspec } from './parse';
 
@@ -344,5 +346,63 @@ describe('alignedSides', () => {
 	it('returns empty when no sides align', () => {
 		const l = layout('button[0.5,0.5;2,1;a;A]button[3,2;2,1;b;B]');
 		expect(alignedSides(l, 0, null)).toEqual([]);
+	});
+});
+
+describe('tooltips', () => {
+	const layout = (s: string) =>
+		layoutFormspec(
+			parseFormspec(`formspec_version[6]size[12,8]${s}`).formspec,
+			screen(1280, 800),
+		);
+
+	it('resolves name tooltips over area tooltips and uses default or custom colors', () => {
+		const l = layout(
+			'button[1,1;2,1;b1;One]tooltip[b1;On b1]tooltip[1,1;4,1;Area;#304050;#ffd27f]',
+		);
+		// Over b1: name tooltip wins
+		const onBtn = tooltipAt(
+			l,
+			l.form.x1 + l.imgsize * 1.5,
+			l.form.y1 + l.imgsize * 1.5,
+		);
+		expect(onBtn).toEqual({
+			text: 'On b1',
+			bgcolor: { r: 110, g: 130, b: 60, a: 255 },
+			fontcolor: { r: 255, g: 255, b: 255, a: 255 },
+		});
+		// Right of b1, inside area tooltip: area tooltip shows with custom colors
+		const onArea = tooltipAt(
+			l,
+			l.form.x1 + l.imgsize * 3.5,
+			l.form.y1 + l.imgsize * 1.5,
+		);
+		expect(onArea).toEqual({
+			text: 'Area',
+			bgcolor: { r: 0x30, g: 0x40, b: 0x50, a: 255 },
+			fontcolor: { r: 0xff, g: 0xd2, b: 0x7f, a: 255 },
+		});
+		// Outside both: null
+		expect(tooltipAt(l, l.form.x1 + 5, l.form.y1 + 5)).toBeNull();
+	});
+
+	it('positions tooltip offset by btnHeight and clamps against screen edges', () => {
+		const l = layout('button[1,1;2,1;b1;One]tooltip[b1;Tooltip on Two]');
+		const r = tooltipRect(l, 'Tooltip on Two', 500, 300);
+		expect(r.x1).toBe(500 + l.btnHeight);
+		expect(r.y1).toBe(300 + l.btnHeight);
+		expect(r.x2 - r.x1).toBe(
+			textDimension(l.font, 'Tooltip on Two').width + l.btnHeight,
+		);
+		expect(r.y2 - r.y1).toBe(
+			textDimension(l.font, 'Tooltip on Two').height + 5,
+		);
+
+		// Near bottom-right corner: collision === 3
+		const corner = tooltipRect(l, 'Tooltip on Two', 1260, 790);
+		const w = corner.x2 - corner.x1;
+		const h = corner.y2 - corner.y1;
+		expect(corner.x1).toBe(1280 - w - l.btnHeight);
+		expect(corner.y1).toBe(800 - 2 * h - l.btnHeight);
 	});
 });

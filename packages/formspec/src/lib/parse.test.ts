@@ -103,6 +103,82 @@ describe('parseFormspec elements', () => {
 		expect(v2.diagnostics[0].level).toBe('error');
 	});
 
+	it('parses button_url, button_url_exit, and button_key', () => {
+		const { formspec, diagnostics } = parseFormspec(
+			'formspec_version[6]size[8,6]button_url[1,1;3,0.8;docs;Docs;https://luanti.org]button_url_exit[1,2;3,0.8;site;Site;https://example.com]button_key[1,3;2,0.8;jump;KEY_SPACE]',
+		);
+		expect(diagnostics).toEqual([]);
+		expect(formspec.elements).toEqual([
+			{
+				type: 'button_url',
+				x: 1,
+				y: 1,
+				w: 3,
+				h: 0.8,
+				name: 'docs',
+				label: 'Docs',
+				url: 'https://luanti.org',
+			},
+			{
+				type: 'button_url_exit',
+				x: 1,
+				y: 2,
+				w: 3,
+				h: 0.8,
+				name: 'site',
+				label: 'Site',
+				url: 'https://example.com',
+			},
+			{
+				type: 'button_key',
+				x: 1,
+				y: 3,
+				w: 2,
+				h: 0.8,
+				name: 'jump',
+				label: 'KEY_SPACE',
+			},
+		]);
+		const missingUrl = parseFormspec(
+			'formspec_version[6]size[8,6]button_url[1,1;3,0.8;docs;Docs]',
+		);
+		expect(missingUrl.formspec.elements[0].type).toBe('raw');
+		expect(missingUrl.diagnostics[0].level).toBe('error');
+	});
+
+	it('parses name and area tooltips with optional colors and rejects invalid forms', () => {
+		const ok = parseFormspec(
+			'formspec_version[6]size[8,6]tooltip[b1;Hello\\;world]tooltip[0.5,2;4,2;Area;#304050;#ffd27f]',
+		);
+		expect(ok.diagnostics).toEqual([]);
+		expect(ok.formspec.elements).toEqual([
+			{ type: 'tooltip', mode: 'name', name: 'b1', text: 'Hello;world' },
+			{
+				type: 'tooltip',
+				mode: 'area',
+				x: 0.5,
+				y: 2,
+				w: 4,
+				h: 2,
+				text: 'Area',
+				bgcolor: '#304050',
+				fontcolor: '#ffd27f',
+			},
+		]);
+
+		const badCount = parseFormspec(
+			'formspec_version[6]size[8,6]tooltip[b1;Only one color;#fff]',
+		);
+		expect(badCount.formspec.elements[0].type).toBe('raw');
+		expect(badCount.diagnostics[0].level).toBe('error');
+
+		const badColor = parseFormspec(
+			'formspec_version[6]size[8,6]tooltip[b1;Bad;notacolor;#fff]',
+		);
+		expect(badColor.formspec.elements[0].type).toBe('raw');
+		expect(badColor.diagnostics[0].level).toBe('error');
+	});
+
 	it('reports unknown and not yet supported elements', () => {
 		const { diagnostics } = parseFormspec(
 			'formspec_version[2]size[1,1]box[1,1;1,1;#fff]frobnicate[]',
@@ -120,6 +196,10 @@ describe('serializeFormspec', () => {
 		'bgcolor[#0008;true]',
 		'button[0.25,0.5;3,0.8;go;Go \\[now\\]\\; ok]',
 		'button_exit[4,0.5;3,0.8;quit;Quit]',
+		'button_url[0.25,1.5;3,0.8;docs;Docs;https://luanti.org]',
+		'button_key[4,1.5;3,0.8;k;KEY_KEY_E]',
+		'tooltip[go;Click to go]',
+		'tooltip[1,1;2,1;Zone;#304050;#ffd27f]',
 		'box[1,2;1,1;#f00]',
 	].join('\n');
 

@@ -108,8 +108,9 @@ const SAMPLE = [
 			<h3 class="mb-1 text-sm font-semibold">Supported so far</h3>
 			<p class="text-base-content/75">
 				<code>size</code>, <code>position</code>, <code>anchor</code>, <code>padding</code>, <code>bgcolor</code>,
-				<code>button</code>, <code>button_exit</code> and <code>label</code>. Other elements are listed under the
-				source as not shown yet. Before formspec_version 3 the engine draws all labels after the other elements.
+				<code>button</code>, <code>button_exit</code>, <code>button_url</code>, <code>button_url_exit</code>,
+				<code>button_key</code>, <code>label</code> and <code>tooltip</code>. Other elements are listed under the source
+				as not shown yet. Before formspec_version 3 the engine draws all labels after the other elements.
 			</p>
 		</div>
 		<div>
@@ -415,6 +416,9 @@ const SAMPLE = [
 							<select name="btnType" class="select select-sm font-mono">
 								<option value="button">button</option>
 								<option value="button_exit">button_exit</option>
+								<option value="button_url">button_url</option>
+								<option value="button_url_exit">button_url_exit</option>
+								<option value="button_key">button_key</option>
 							</select>
 						</label>
 						<div class="grid grid-cols-2 gap-2">
@@ -440,10 +444,23 @@ const SAMPLE = [
 						<label class="flex flex-col gap-1">
 							<span class="label text-xs">Name</span>
 							<input name="btnName" type="text" spellcheck="false" class="input input-sm font-mono" />
+							<span id="props-btn-name-conflict" class="text-warning hidden text-xs">
+								Another element also uses this name.
+							</span>
 						</label>
 						<label class="flex flex-col gap-1">
 							<span class="label text-xs">Label</span>
 							<input name="btnLabel" type="text" class="input input-sm" />
+						</label>
+						<label id="props-btn-url" class="hidden flex-col gap-1">
+							<span class="label text-xs">URL</span>
+							<input
+								name="btnUrl"
+								type="text"
+								spellcheck="false"
+								placeholder="https://example.com"
+								class="input input-sm font-mono"
+							/>
 						</label>
 					</div>
 
@@ -473,6 +490,94 @@ const SAMPLE = [
 							<textarea name="lblText" rows="3" class="textarea textarea-sm w-full"></textarea>
 						</label>
 					</div>
+
+					<div id="props-tooltip" class="hidden flex-col gap-2">
+						<div id="props-tt-area" class="hidden flex-col gap-2">
+							<div class="grid grid-cols-2 gap-2">
+								<label class="flex flex-col gap-1">
+									<span class="label text-xs">X</span>
+									<input name="ttX" type="number" step="any" class="input input-sm" />
+								</label>
+								<label class="flex flex-col gap-1">
+									<span class="label text-xs">Y</span>
+									<input name="ttY" type="number" step="any" class="input input-sm" />
+								</label>
+							</div>
+							<div class="grid grid-cols-2 gap-2">
+								<label class="flex flex-col gap-1">
+									<span class="label text-xs">W</span>
+									<input name="ttW" type="number" min="0" step="any" class="input input-sm" />
+								</label>
+								<label class="flex flex-col gap-1">
+									<span class="label text-xs">H</span>
+									<input name="ttH" type="number" min="0" step="any" class="input input-sm" />
+								</label>
+							</div>
+						</div>
+						<label id="props-tt-name" class="hidden flex-col gap-1">
+							<span class="label text-xs">Element name</span>
+							<input name="ttName" type="text" spellcheck="false" class="input input-sm font-mono" />
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Text</span>
+							<textarea name="ttText" rows="2" class="textarea textarea-sm w-full"></textarea>
+						</label>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Bg colour</span>
+								<input
+									name="ttBg"
+									type="text"
+									spellcheck="false"
+									placeholder="#6e823c"
+									class="input input-sm font-mono"
+								/>
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Text colour</span>
+								<input
+									name="ttColor"
+									type="text"
+									spellcheck="false"
+									placeholder="#ffffff"
+									class="input input-sm font-mono"
+								/>
+							</label>
+						</div>
+					</div>
+
+					<div id="props-el-tooltip" class="border-base-300 mt-1 hidden flex-col gap-2 border-t pt-2">
+						<span class="text-base-content/70 text-xs font-medium">Tooltip</span>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Text</span>
+							<textarea name="elTtText" rows="2" placeholder="none" class="textarea textarea-sm w-full"></textarea>
+						</label>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Bg colour</span>
+								<input
+									name="elTtBg"
+									type="text"
+									spellcheck="false"
+									placeholder="#6e823c"
+									class="input input-sm font-mono"
+								/>
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Text colour</span>
+								<input
+									name="elTtColor"
+									type="text"
+									spellcheck="false"
+									placeholder="#ffffff"
+									class="input input-sm font-mono"
+								/>
+							</label>
+						</div>
+					</div>
+					<p id="props-el-tooltip-note" class="text-base-content/60 border-base-300 mt-1 hidden border-t pt-2 text-xs">
+						Use a standalone area <code>tooltip[]</code> for unsized labels.
+					</p>
 				</form>
 			</fieldset>
 		</section>
@@ -548,23 +653,27 @@ const SAMPLE = [
 </style>
 
 <script>
-	import type { Color } from './lib/color';
+	import { type Color, parseColor } from './lib/color';
 	import {
 		appendElementEdit,
+		associatedTooltips,
 		type BoxGeom,
 		bgcolorEdit,
+		duplicateNames,
 		ELEMENT_DEFAULTS,
 		elementEdit,
 		elementRange,
 		geomRange,
 		headerEdit,
 		mapOffset,
+		mergeEdits,
 		moveElementEdit,
 		positionRange,
 		type ResizeSide,
 		resizeBox,
 		type SourceEdit,
 		snap,
+		type TooltipAssociations,
 	} from './lib/edit';
 	import {
 		type AlignedSide,
@@ -579,6 +688,7 @@ const SAMPLE = [
 		layoutFormspec,
 		type Rect,
 		type Screen,
+		tooltipAt,
 	} from './lib/layout';
 	import {
 		type BgcolorElement,
@@ -586,8 +696,12 @@ const SAMPLE = [
 		type Element as FormspecElement,
 		type Formspec,
 		type HeaderKey,
+		isButtonElement,
+		isButtonType,
+		isUrlButtonType,
 		type ParseResult,
 		parseFormspec,
+		type TooltipElement,
 	} from './lib/parse';
 	import { FONT_FAMILY, renderFormspec } from './lib/render';
 	import { formatNumber, serializeElement, serializeHeaderElement } from './lib/serialize';
@@ -613,7 +727,14 @@ const SAMPLE = [
 	const propsEmpty = $('#props-empty');
 	const propsRaw = $('#props-raw');
 	const propsButton = $('#props-button');
+	const propsBtnNameConflict = $('#props-btn-name-conflict');
+	const propsBtnUrl = $('#props-btn-url');
 	const propsLabel = $('#props-label');
+	const propsTooltip = $('#props-tooltip');
+	const propsTtArea = $('#props-tt-area');
+	const propsTtName = $('#props-tt-name');
+	const propsElTooltip = $('#props-el-tooltip');
+	const propsElTooltipNote = $('#props-el-tooltip-note');
 	const actualSize = $<HTMLInputElement>('#actual-size');
 	const editMode = $<HTMLInputElement>('#edit-mode');
 	const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
@@ -733,10 +854,15 @@ const SAMPLE = [
 
 	let parsed: ParseResult;
 	let parsedSource = '';
+	let assoc: TooltipAssociations = { byOwner: new Map(), hidden: new Set() };
+	let dupNames = new Set<string>();
 	let layout: Layout;
 	/** Element indices under the pointer and holding the press, as the GUI environment tracks them */
 	let hovered: number | null = null;
 	let pressed: number | null = null;
+	/** Pointer position in canvas px for preview-mode tooltips */
+	let pointer: { x: number; y: number } | null = null;
+	let tooltipShown = false;
 	/** Edit mode: the element under the pointer, the selected one, and the drag in progress (units) */
 	let editHovered: number | null = null;
 	let hoveredHandle: ResizeSide | null = null;
@@ -759,7 +885,8 @@ const SAMPLE = [
 
 	function hasSize(el: FormspecElement | undefined): el is FormspecElement & BoxGeom {
 		if (!el) return false;
-		if (el.type === 'button' || el.type === 'button_exit') return true;
+		if (isButtonElement(el)) return true;
+		if (el.type === 'tooltip' && el.mode === 'area') return true;
 		if (el.type === 'label') return el.w !== undefined && el.h !== undefined && (el.w !== 0 || el.h !== 0);
 		return false;
 	}
@@ -890,12 +1017,21 @@ const SAMPLE = [
 	function draw() {
 		if (!layout) return;
 		const editing = editMode.checked;
+		const activeTooltip = !editing && pointer ? tooltipAt(layout, pointer.x, pointer.y) : null;
+		tooltipShown = activeTooltip !== null;
 		renderFormspec(ctx, layout, {
 			backdrop: field('backdrop').value,
 			buttonState: (i) =>
 				editing ? 'default' : i === pressed ? 'pressed' : i === hovered ? 'hovered' : 'default',
+			tooltip: activeTooltip && pointer ? { spec: activeTooltip, x: pointer.x, y: pointer.y } : null,
 		});
 		if (!editing) return;
+		for (let i = 0; i < layout.elements.length; i++) {
+			if (assoc.hidden.has(i) || i === selected || i === editHovered) continue;
+			if (layout.elements[i]?.kind !== 'tooltip') continue;
+			const box = editBox(layout, i);
+			if (box) outline(box, 'rgba(255, 210, 127, 0.55)', true);
+		}
 		const hoverBox = editHovered !== null && editHovered !== selected ? editBox(layout, editHovered) : null;
 		if (hoverBox) outline(hoverBox, 'rgba(255, 255, 255, 0.7)', true);
 		const selectedBox = selected !== null ? editBox(layout, selected) : null;
@@ -903,7 +1039,7 @@ const SAMPLE = [
 			outline(selectedBox, '#ffffff', false);
 		}
 		if (drag?.moved) {
-			drawAlignedSides(alignedSides(layout, drag.i, drag.side));
+			drawAlignedSides(alignedSides(layout, drag.i, drag.side, assoc.hidden));
 		}
 		if (selectedBox && selected !== null && hasSize(shownFormspec().elements[selected])) {
 			drawResizeHandles(selectedBox);
@@ -1075,19 +1211,27 @@ const SAMPLE = [
 
 	// ---- elements tab <-> body elements ------------------------------------------
 
-	/** Element indices shown in the Elements list (omits form-level bgcolor[]) */
+	/** Element indices shown in the Elements list (omits form-level bgcolor[] and associated tooltips) */
 	const listedIndices = (): number[] =>
 		parsed.formspec.elements
-			.map((el, i) => (el.type === 'bgcolor' ? -1 : i))
+			.map((el, i) => (el.type === 'bgcolor' || assoc.hidden.has(i) ? -1 : i))
 			.filter((i) => i !== -1);
 
 	function elementSummary(el: FormspecElement): string {
 		switch (el.type) {
 			case 'button':
 			case 'button_exit':
+			case 'button_url':
+			case 'button_url_exit':
+			case 'button_key':
 				return el.label && el.name ? `${el.label} (${el.name})` : el.label || el.name || '(empty)';
 			case 'label':
 				return el.text.replace(/\s+/g, ' ') || '(empty)';
+			case 'tooltip': {
+				const text = el.text.replace(/\s+/g, ' ');
+				if (el.mode === 'name') return text ? `${el.name}: ${text}` : el.name || '(empty)';
+				return text || '(empty)';
+			}
 			case 'raw':
 				return el.body.replace(/\s+/g, ' ');
 			case 'bgcolor':
@@ -1115,9 +1259,17 @@ const SAMPLE = [
 		if (selected === null) return;
 		const indices = listedIndices();
 		if (!indices.includes(selected)) return;
-		const edit = elementEdit(source.value, parsed, selected, null);
-		if (!edit) return;
-		replaceSource(edit, true);
+		const edits: SourceEdit[] = [];
+		const main = elementEdit(source.value, parsed, selected, null);
+		if (main) edits.push(main);
+		const ttIdx = assoc.byOwner.get(selected);
+		if (ttIdx !== undefined) {
+			const ttDel = elementEdit(source.value, parsed, ttIdx, null);
+			if (ttDel) edits.push(ttDel);
+		}
+		const merged = mergeEdits(source.value, edits);
+		if (!merged) return;
+		replaceSource(merged, true);
 	}
 
 	function addElement(key: string) {
@@ -1166,34 +1318,84 @@ const SAMPLE = [
 		if (reveal && selectedRow) (selectedRow as HTMLElement).scrollIntoView({ block: 'nearest' });
 	}
 
+	function supportsAssociatedTooltip(el: FormspecElement | undefined): boolean {
+		if (!el) return false;
+		if (isButtonElement(el)) return Boolean(el.name);
+		if (el.type === 'label') return el.w !== undefined && el.h !== undefined && (el.w !== 0 || el.h !== 0);
+		return false;
+	}
+
 	function syncPropsFields() {
 		const el = selected === null ? undefined : parsed.formspec.elements[selected];
 		const showEmpty = !el || el.type === 'bgcolor';
 		const showRaw = el?.type === 'raw';
-		const showButton = el?.type === 'button' || el?.type === 'button_exit';
+		const showButton = isButtonElement(el);
 		const showLabel = el?.type === 'label';
+		const showTooltip = el?.type === 'tooltip';
+		const showElTooltip = supportsAssociatedTooltip(el);
+		const showElTooltipNote = el?.type === 'label' && !showElTooltip;
 		propsEmpty.classList.toggle('hidden', !showEmpty);
 		propsRaw.classList.toggle('hidden', !showRaw);
 		propsButton.classList.toggle('hidden', !showButton);
 		propsButton.classList.toggle('flex', showButton);
 		propsLabel.classList.toggle('hidden', !showLabel);
 		propsLabel.classList.toggle('flex', showLabel);
+		propsTooltip.classList.toggle('hidden', !showTooltip);
+		propsTooltip.classList.toggle('flex', showTooltip);
+		propsElTooltip.classList.toggle('hidden', !showElTooltip);
+		propsElTooltip.classList.toggle('flex', showElTooltip);
+		propsElTooltipNote.classList.toggle('hidden', !showElTooltipNote);
 		if (el?.type === 'raw') {
 			propsRaw.textContent = `${el.name}[] properties cannot be edited here yet; edit it in the Source tab.`;
-		} else if (el?.type === 'button' || el?.type === 'button_exit') {
+		} else if (isButtonElement(el)) {
+			const hasUrl = isUrlButtonType(el.type);
 			propField('btnType').value = el.type;
 			propField('btnX').value = formatNumber(el.x);
 			propField('btnY').value = formatNumber(el.y);
 			propField('btnW').value = formatNumber(el.w);
 			propField('btnH').value = formatNumber(el.h);
 			propField('btnName').value = el.name;
+			propsBtnNameConflict.classList.toggle('hidden', !el.name || !dupNames.has(el.name));
 			propField('btnLabel').value = el.label;
+			propsBtnUrl.classList.toggle('hidden', !hasUrl);
+			propsBtnUrl.classList.toggle('flex', hasUrl);
+			propField('btnUrl').value = el.url ?? '';
 		} else if (el?.type === 'label') {
 			propField('lblX').value = formatNumber(el.x);
 			propField('lblY').value = formatNumber(el.y);
 			propField('lblW').value = el.w === undefined ? '' : formatNumber(el.w);
 			propField('lblH').value = el.h === undefined ? '' : formatNumber(el.h);
 			propField('lblText').value = el.text;
+		} else if (el?.type === 'tooltip') {
+			const isArea = el.mode === 'area';
+			propsTtArea.classList.toggle('hidden', !isArea);
+			propsTtArea.classList.toggle('flex', isArea);
+			propsTtName.classList.toggle('hidden', isArea);
+			propsTtName.classList.toggle('flex', !isArea);
+			if (isArea) {
+				propField('ttX').value = formatNumber(el.x);
+				propField('ttY').value = formatNumber(el.y);
+				propField('ttW').value = formatNumber(el.w);
+				propField('ttH').value = formatNumber(el.h);
+			} else {
+				propField('ttName').value = el.name;
+			}
+			propField('ttText').value = el.text;
+			propField('ttBg').value = el.bgcolor ?? '';
+			propField('ttColor').value = el.fontcolor ?? '';
+		}
+		if (showElTooltip && selected !== null) {
+			const ttIdx = assoc.byOwner.get(selected);
+			const tt = ttIdx === undefined ? undefined : parsed.formspec.elements[ttIdx];
+			if (tt?.type === 'tooltip') {
+				propField('elTtText').value = tt.text;
+				propField('elTtBg').value = tt.bgcolor ?? '';
+				propField('elTtColor').value = tt.fontcolor ?? '';
+			} else {
+				propField('elTtText').value = '';
+				propField('elTtBg').value = '';
+				propField('elTtColor').value = '';
+			}
 		}
 	}
 
@@ -1207,15 +1409,29 @@ const SAMPLE = [
 		return t === '' ? undefined : Number(t);
 	}
 
+	/** Luanti requires either neither or both tooltip colors to be valid */
+	function tooltipColors(bgRaw: string, fgRaw: string): { bgcolor?: string; fontcolor?: string } | null {
+		const bg = bgRaw.trim();
+		const fg = fgRaw.trim();
+		if (!bg && !fg) return {};
+		const bgcolor = bg || '#6e823c';
+		const fontcolor = fg || '#ffffff';
+		if (/[[\];]/.test(bgcolor) || /[[\];]/.test(fontcolor)) return null;
+		if (!parseColor(bgcolor) || !parseColor(fontcolor)) return null;
+		return { bgcolor, fontcolor };
+	}
+
 	function editedElement(el: FormspecElement): FormspecElement | undefined {
-		if (el.type === 'button' || el.type === 'button_exit') {
-			const type = propField('btnType').value === 'button_exit' ? 'button_exit' : 'button';
+		if (isButtonElement(el)) {
+			const rawType = propField('btnType').value;
+			const type = isButtonType(rawType) ? rawType : 'button';
 			const x = propNumber('btnX');
 			const y = propNumber('btnY');
 			const w = propNumber('btnW');
 			const h = propNumber('btnH');
 			const name = propField('btnName').value;
 			const label = propField('btnLabel').value;
+			const url = propField('btnUrl').value;
 			if (
 				x === undefined ||
 				y === undefined ||
@@ -1225,10 +1441,13 @@ const SAMPLE = [
 				!Number.isFinite(y) ||
 				!(w >= 0) ||
 				!(h >= 0) ||
-				/[[\];]/.test(name)
+				/[[\];]/.test(name) ||
+				(isUrlButtonType(type) && /[[\];]/.test(url))
 			)
 				return undefined;
-			return { type, x, y, w, h, name, label };
+			return isUrlButtonType(type)
+				? { type, x, y, w, h, name, label, url }
+				: { type, x, y, w, h, name, label };
 		}
 		if (el.type === 'label') {
 			const x = propNumber('lblX');
@@ -1243,6 +1462,32 @@ const SAMPLE = [
 				return { type: 'label', x, y, w, h, text };
 			return undefined;
 		}
+		if (el.type === 'tooltip') {
+			const text = propField('ttText').value;
+			const colors = tooltipColors(propField('ttBg').value, propField('ttColor').value);
+			if (!colors) return undefined;
+			if (el.mode === 'area') {
+				const x = propNumber('ttX');
+				const y = propNumber('ttY');
+				const w = propNumber('ttW');
+				const h = propNumber('ttH');
+				if (
+					x === undefined ||
+					y === undefined ||
+					w === undefined ||
+					h === undefined ||
+					!Number.isFinite(x) ||
+					!Number.isFinite(y) ||
+					!(w >= 0) ||
+					!(h >= 0)
+				)
+					return undefined;
+				return { type: 'tooltip', mode: 'area', x, y, w, h, text, ...colors };
+			}
+			const name = propField('ttName').value;
+			if (!name || /[[\];,]/.test(name)) return undefined;
+			return { type: 'tooltip', mode: 'name', name, text, ...colors };
+		}
 		return undefined;
 	}
 
@@ -1251,10 +1496,54 @@ const SAMPLE = [
 		const idx = selected;
 		const el = parsed.formspec.elements[idx];
 		const next = el ? editedElement(el) : undefined;
-		const edit = next ? elementEdit(source.value, parsed, idx, serializeElement(next)) : null;
-		if (edit && source.value.slice(edit.start, edit.end) !== edit.text) {
-			replaceSource(edit, true);
-			select(idx, false);
+		const edits: SourceEdit[] = [];
+		if (next) {
+			const mainEdit = elementEdit(source.value, parsed, idx, serializeElement(next));
+			if (mainEdit && source.value.slice(mainEdit.start, mainEdit.end) !== mainEdit.text) {
+				edits.push(mainEdit);
+			}
+			if (supportsAssociatedTooltip(next)) {
+				const ttIdx = assoc.byOwner.get(idx);
+				const ttText = propField('elTtText').value;
+				if (!ttText) {
+					if (ttIdx !== undefined) {
+						const del = elementEdit(source.value, parsed, ttIdx, null);
+						if (del) edits.push(del);
+					}
+				} else {
+					const colors = tooltipColors(propField('elTtBg').value, propField('elTtColor').value);
+					if (colors) {
+						const nextTt: TooltipElement | null = isButtonElement(next)
+							? { type: 'tooltip', mode: 'name', name: next.name, text: ttText, ...colors }
+							: next.type === 'label' && next.w !== undefined && next.h !== undefined
+									? {
+											type: 'tooltip',
+											mode: 'area',
+											x: next.x,
+											y: next.y,
+											w: next.w,
+											h: next.h,
+											text: ttText,
+											...colors,
+										}
+									: null;
+						if (nextTt) {
+							const serialized = serializeElement(nextTt);
+							const ttEdit =
+								ttIdx !== undefined
+									? elementEdit(source.value, parsed, ttIdx, serialized)
+									: appendElementEdit(source.value, parsed, serialized);
+							if (ttEdit && source.value.slice(ttEdit.start, ttEdit.end) !== ttEdit.text) {
+								edits.push(ttEdit);
+							}
+						}
+					}
+				}
+			}
+		}
+		const merged = mergeEdits(source.value, edits);
+		if (merged) {
+			replaceSource(merged, true);
 			return;
 		}
 		syncPropsFields();
@@ -1270,36 +1559,35 @@ const SAMPLE = [
 		};
 	}
 
-	function pointAt(e: PointerEvent): number | null {
-		const { x, y } = canvasPoint(e);
-		return elementAt(layout, x, y);
-	}
-
-	function setPointer(nextHovered: number | null, nextPressed: number | null) {
-		if (nextHovered === hovered && nextPressed === pressed) return;
-		hovered = nextHovered;
-		pressed = nextPressed;
-		draw();
-	}
-
 	const isButton = (i: number | null) => i !== null && layout.elements[i]?.kind === 'button';
 
 	// Undo needs the source focused for the edit; for touch that would open the keyboard
 	const canFocusSource = (e: PointerEvent) => e.pointerType !== 'touch';
 
 	function commitDrag(i: number, side: ResizeSide | null, cur: BoxGeom, focus: boolean) {
-		const range = parsed.ranges[i];
-		if (!range) return;
-		if (side) {
-			const geom = geomRange(source.value, range);
-			if (geom) {
-				const text = `${formatNumber(cur.x)},${formatNumber(cur.y)};${formatNumber(cur.w)},${formatNumber(cur.h)}`;
-				replaceSource({ ...geom, text }, focus);
+		const edits: SourceEdit[] = [];
+		const pushGeomEdit = (index: number) => {
+			const range = parsed.ranges[index];
+			if (!range) return;
+			if (side) {
+				const geom = geomRange(source.value, range);
+				if (geom) {
+					const text = `${formatNumber(cur.x)},${formatNumber(cur.y)};${formatNumber(cur.w)},${formatNumber(cur.h)}`;
+					edits.push({ ...geom, text });
+				}
+				return;
 			}
-			return;
+			const pos = positionRange(source.value, range);
+			if (pos) edits.push({ ...pos, text: `${formatNumber(cur.x)},${formatNumber(cur.y)}` });
+		};
+		pushGeomEdit(i);
+		const ttIdx = assoc.byOwner.get(i);
+		if (ttIdx !== undefined) {
+			const tt = parsed.formspec.elements[ttIdx];
+			if (tt?.type === 'tooltip' && tt.mode === 'area') pushGeomEdit(ttIdx);
 		}
-		const pos = positionRange(source.value, range);
-		if (pos) replaceSource({ ...pos, text: `${formatNumber(cur.x)},${formatNumber(cur.y)}` }, focus);
+		const merged = mergeEdits(source.value, edits);
+		if (merged) replaceSource(merged, focus);
 	}
 
 	function sideCursor(side: ResizeSide | null): string {
@@ -1339,7 +1627,7 @@ const SAMPLE = [
 				return;
 			}
 		}
-		const i = editElementAt(layout, p.x, p.y);
+		const i = editElementAt(layout, p.x, p.y, assoc.hidden);
 		editHovered = i;
 		hoveredHandle = null;
 		const el = i === null ? null : parsed.formspec.elements[i];
@@ -1369,7 +1657,7 @@ const SAMPLE = [
 		if (!drag || e.pointerId !== drag.pointerId) {
 			const p = canvasPoint(e);
 			const handle = handleAt(p.x, p.y);
-			setEditHover(handle ? selected : editElementAt(layout, p.x, p.y), handle);
+			setEditHover(handle ? selected : editElementAt(layout, p.x, p.y, assoc.hidden), handle);
 			return;
 		}
 		const p = canvasPoint(e);
@@ -1409,31 +1697,57 @@ const SAMPLE = [
 		const p = canvasPoint(e);
 		if (e.pointerType === 'mouse') {
 			const handle = handleAt(p.x, p.y);
-			setEditHover(handle ? selected : editElementAt(layout, p.x, p.y), handle);
+			setEditHover(handle ? selected : editElementAt(layout, p.x, p.y, assoc.hidden), handle);
 		} else {
 			setEditHover(null, null);
 		}
 	}
 
+	function setPreviewPointer(
+		nextHovered: number | null,
+		nextPressed: number | null,
+		nextPointer: { x: number; y: number } | null,
+	) {
+		const hadTooltip = tooltipShown;
+		const hasTooltip = nextPointer !== null && tooltipAt(layout, nextPointer.x, nextPointer.y) !== null;
+		const moved =
+			nextPointer?.x !== pointer?.x || nextPointer?.y !== pointer?.y;
+		pointer = nextPointer;
+		if (nextHovered !== hovered || nextPressed !== pressed || hadTooltip || (hasTooltip && moved)) {
+			hovered = nextHovered;
+			pressed = nextPressed;
+			draw();
+		}
+	}
+
 	canvas.addEventListener('pointermove', (e) => {
 		if (editMode.checked) editMove(e);
-		else setPointer(pointAt(e), pressed);
+		else {
+			const p = canvasPoint(e);
+			setPreviewPointer(elementAt(layout, p.x, p.y), pressed, p);
+		}
 	});
 	canvas.addEventListener('pointerleave', () => {
 		if (editMode.checked) {
 			if (!drag) setEditHover(null, null);
-		} else setPointer(null, pressed);
+		} else setPreviewPointer(null, pressed, null);
 	});
 	canvas.addEventListener('pointerdown', (e) => {
 		if (e.button !== 0) return;
 		if (editMode.checked) return editDown(e);
-		const i = pointAt(e);
+		const p = canvasPoint(e);
+		const i = elementAt(layout, p.x, p.y);
 		if (isButton(i)) canvas.setPointerCapture(e.pointerId);
-		setPointer(i, isButton(i) ? i : null);
+		setPreviewPointer(i, isButton(i) ? i : null, p);
 	});
 	const release = (e: PointerEvent) => {
 		if (editMode.checked) return editUp(e, e.type === 'pointercancel');
-		setPointer(e.pointerType === 'mouse' ? pointAt(e) : null, null);
+		if (e.pointerType === 'mouse') {
+			const p = canvasPoint(e);
+			setPreviewPointer(elementAt(layout, p.x, p.y), null, p);
+		} else {
+			setPreviewPointer(null, null, null);
+		}
 	};
 	canvas.addEventListener('pointerup', release);
 	canvas.addEventListener('pointercancel', release);
@@ -1444,6 +1758,8 @@ const SAMPLE = [
 		canvas.style.cursor = '';
 		hovered = null;
 		pressed = null;
+		pointer = null;
+		tooltipShown = false;
 		editHovered = null;
 		hoveredHandle = null;
 		drag = null;
@@ -1474,6 +1790,8 @@ const SAMPLE = [
 		const oldStart = selectedRange()?.start;
 		parsed = parseFormspec(source.value);
 		parsedSource = source.value;
+		assoc = associatedTooltips(parsed.formspec.elements);
+		dupNames = duplicateNames(parsed.formspec.elements);
 		// Follow the selected element through the edit, by where it starts in the source
 		const start = oldStart === undefined ? null : mapOffset(before, source.value, oldStart);
 		const i =

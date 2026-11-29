@@ -33,6 +33,11 @@ export const COLOR_PRESSED_MOD = 0.85;
 export const FORM_BGCOLOR = argb(140, 0, 0, 0);
 /** addLabel() default textcolor */
 export const LABEL_TEXT = argb(255, 255, 255, 255);
+/** m_default_tooltip_bgcolor / _color */
+export const TOOLTIP_BGCOLOR = argb(255, 110, 130, 60);
+export const TOOLTIP_TEXT = argb(255, 255, 255, 255);
+/** EGDS_TEXT_DISTANCE_X */
+export const TEXT_DISTANCE_X = 2;
 export const FONT_SHADOW_OFFSET = 1;
 export const FONT_SHADOW_ALPHA = 127;
 export const DEFAULT_FONT_SIZE = 16;

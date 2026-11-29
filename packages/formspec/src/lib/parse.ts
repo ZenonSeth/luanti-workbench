@@ -1,4 +1,5 @@
 // Formspec string -> elements, following GUIFormSpecMenu::regenerateGui and the parse* functions.
+import { parseColor } from './color';
 import {
 	atof,
 	isNumber,
@@ -28,8 +29,37 @@ export interface Header {
 	realCoordinates?: boolean;
 }
 
+export type ButtonType =
+	| 'button'
+	| 'button_exit'
+	| 'button_url'
+	| 'button_url_exit'
+	| 'button_key';
+
+const BUTTON_TYPES: ReadonlySet<string> = new Set<ButtonType>([
+	'button',
+	'button_exit',
+	'button_url',
+	'button_url_exit',
+	'button_key',
+]);
+
+export function isButtonType(type: string): type is ButtonType {
+	return BUTTON_TYPES.has(type);
+}
+
+export function isButtonElement(el: Element | undefined): el is ButtonElement {
+	return el !== undefined && BUTTON_TYPES.has(el.type);
+}
+
+export function isUrlButtonType(
+	type: string,
+): type is 'button_url' | 'button_url_exit' {
+	return type === 'button_url' || type === 'button_url_exit';
+}
+
 export interface ButtonElement {
-	type: 'button' | 'button_exit';
+	type: ButtonType;
 	x: number;
 	y: number;
 	w: number;
@@ -37,6 +67,8 @@ export interface ButtonElement {
 	name: string;
 	/** Unescaped display text */
 	label: string;
+	/** URL for button_url and button_url_exit */
+	url?: string;
 }
 
 export interface BgcolorElement {
@@ -58,6 +90,31 @@ export interface LabelElement {
 	text: string;
 }
 
+export interface ElementTooltip {
+	type: 'tooltip';
+	mode: 'name';
+	name: string;
+	/** Unescaped text */
+	text: string;
+	bgcolor?: string;
+	fontcolor?: string;
+}
+
+export interface AreaTooltip {
+	type: 'tooltip';
+	mode: 'area';
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	/** Unescaped text */
+	text: string;
+	bgcolor?: string;
+	fontcolor?: string;
+}
+
+export type TooltipElement = ElementTooltip | AreaTooltip;
+
 /** Anything the preview does not model, kept verbatim for serializing */
 export interface RawElement {
 	type: 'raw';
@@ -69,6 +126,7 @@ export type Element =
 	| ButtonElement
 	| LabelElement
 	| BgcolorElement
+	| TooltipElement
 	| RawElement;
 
 export interface Formspec {
@@ -110,7 +168,16 @@ const ENGINE_ELEMENTS = new Set(
 );
 
 /** Elements the preview models; failed ones are kept raw but already reported */
-const SUPPORTED = new Set(['button', 'button_exit', 'label', 'bgcolor']);
+const SUPPORTED = new Set([
+	'button',
+	'button_exit',
+	'button_url',
+	'button_url_exit',
+	'button_key',
+	'label',
+	'bgcolor',
+	'tooltip',
+]);
 
 const HEADER_ELEMENTS = new Set([
 	'size',
@@ -243,7 +310,9 @@ function parseButton(
 	type: ButtonElement['type'],
 	body: string,
 ): boolean {
-	const args = p.args(type, body, 4, 4);
+	const haveUrl = isUrlButtonType(type);
+	const expected = haveUrl ? 5 : 4;
+	const args = p.args(type, body, expected, expected);
 	if (!args) return false;
 	const pos = p.vec2(type, 'position', args[0]);
 	if (!pos) return false;
@@ -251,7 +320,7 @@ function parseButton(
 	if (!geom) return false;
 	if (!p.header.size)
 		p.report('warning', `${type}: used without a size[] element`);
-	p.push({
+	const el: ButtonElement = {
 		type,
 		x: pos.x,
 		y: pos.y,
@@ -259,7 +328,9 @@ function parseButton(
 		h: geom.y,
 		name: args[2],
 		label: unescapeString(args[3]),
-	});
+	};
+	if (haveUrl) el.url = args[4];
+	p.push(el);
 	return true;
 }
 
@@ -310,6 +381,62 @@ function parseBgcolor(p: Parser, body: string): boolean {
 	return true;
 }
 
+function parseTooltip(p: Parser, body: string): boolean {
+	const args = p.args('tooltip', body, 2, 5);
+	if (!args) return false;
+	const rectMode = args[0].includes(',');
+	const baseSize = rectMode ? 3 : 2;
+	if (args.length !== baseSize && args.length !== baseSize + 2) {
+		p.report(
+			'error',
+			`tooltip: expected ${baseSize} or ${baseSize + 2} arguments separated by ';', got ${args.length}; skipped`,
+		);
+		return false;
+	}
+	let bgcolor: string | undefined;
+	let fontcolor: string | undefined;
+	if (args.length === baseSize + 2) {
+		if (!parseColor(args[baseSize]) || !parseColor(args[baseSize + 1])) {
+			p.report(
+				'error',
+				`tooltip: invalid color "${args[baseSize]}" or "${args[baseSize + 1]}"; skipped`,
+			);
+			return false;
+		}
+		bgcolor = args[baseSize];
+		fontcolor = args[baseSize + 1];
+	}
+	const colors =
+		bgcolor !== undefined && fontcolor !== undefined
+			? { bgcolor, fontcolor }
+			: {};
+	if (rectMode) {
+		const pos = p.vec2('tooltip', 'position', args[0]);
+		if (!pos) return false;
+		const geom = p.vec2('tooltip', 'size', args[1]);
+		if (!geom) return false;
+		p.push({
+			type: 'tooltip',
+			mode: 'area',
+			x: pos.x,
+			y: pos.y,
+			w: geom.x,
+			h: geom.y,
+			text: unescapeString(args[2]),
+			...colors,
+		});
+	} else {
+		p.push({
+			type: 'tooltip',
+			mode: 'name',
+			name: args[0],
+			text: unescapeString(args[1]),
+			...colors,
+		});
+	}
+	return true;
+}
+
 /** parseVersionDirect(): note the number is not trimmed */
 function versionOf(text: string): number | null {
 	if (!text) return null;
@@ -343,10 +470,10 @@ function parseBodyElement(p: Parser, text: string) {
 	const body = text.slice(bracket + 1);
 
 	let handled = false;
-	if (name === 'button' || name === 'button_exit')
-		handled = parseButton(p, name, body);
+	if (isButtonType(name)) handled = parseButton(p, name, body);
 	else if (name === 'label') handled = parseLabel(p, body);
 	else if (name === 'bgcolor') handled = parseBgcolor(p, body);
+	else if (name === 'tooltip') handled = parseTooltip(p, body);
 	if (handled) return;
 
 	if (HEADER_ELEMENTS.has(name)) {

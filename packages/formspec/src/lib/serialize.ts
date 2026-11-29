@@ -1,5 +1,12 @@
 // Formspec elements -> string, header elements in the only order the engine accepts.
-import type { Element, Formspec, Header, HeaderKey, Vec2 } from './parse';
+import {
+	type Element,
+	type Formspec,
+	type Header,
+	type HeaderKey,
+	isUrlButtonType,
+	type Vec2,
+} from './parse';
 import { formspecEscape } from './tokenize';
 
 export function formatNumber(n: number): string {
@@ -15,7 +22,12 @@ export function serializeElement(el: Element): string {
 	switch (el.type) {
 		case 'button':
 		case 'button_exit':
-			return `${el.type}[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.name};${formspecEscape(el.label)}]`;
+		case 'button_url':
+		case 'button_url_exit':
+		case 'button_key': {
+			const url = isUrlButtonType(el.type) ? `;${el.url ?? ''}` : '';
+			return `${el.type}[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.name};${formspecEscape(el.label)}${url}]`;
+		}
 		case 'label': {
 			const geom =
 				el.w !== undefined && el.h !== undefined
@@ -27,6 +39,14 @@ export function serializeElement(el: Element): string {
 			const args = [el.color, el.fullscreen, el.fbgcolor];
 			while (args.length > 1 && args[args.length - 1] === undefined) args.pop();
 			return `bgcolor[${args.map((a) => a ?? '').join(';')}]`;
+		}
+		case 'tooltip': {
+			const colors =
+				el.bgcolor && el.fontcolor ? `;${el.bgcolor};${el.fontcolor}` : '';
+			if (el.mode === 'area') {
+				return `tooltip[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${formspecEscape(el.text)}${colors}]`;
+			}
+			return `tooltip[${el.name};${formspecEscape(el.text)}${colors}]`;
 		}
 		case 'raw':
 			return `${el.name}[${el.body}]`;

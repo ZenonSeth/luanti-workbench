@@ -8,6 +8,8 @@ import {
 	type Layout,
 	type Rect,
 	type TextBlock,
+	type TooltipSpec,
+	tooltipRect,
 } from './layout';
 import {
 	type ButtonState,
@@ -16,6 +18,7 @@ import {
 	FONT_SHADOW_OFFSET,
 	LABEL_TEXT,
 	SKIN,
+	TEXT_DISTANCE_X,
 } from './skin';
 import { textOrigin } from './text';
 
@@ -27,6 +30,8 @@ export interface RenderOptions {
 	backdrop: string;
 	/** Per element index; default state when absent */
 	buttonState?: (index: number) => ButtonState;
+	/** Active tooltip at pointer position, drawn on top of the form */
+	tooltip?: { spec: TooltipSpec; x: number; y: number } | null;
 }
 
 /** draw2DRectangle: alpha-blended fill of r clipped to clip */
@@ -160,6 +165,63 @@ function drawLabel(
 	for (const block of l.blocks) drawTextBlock(ctx, font, block, LABEL_TEXT);
 }
 
+/** StaticText::draw for m_tooltip_element: background, flat sunken border, centered text */
+function drawTooltip(
+	ctx: CanvasRenderingContext2D,
+	layout: Layout,
+	spec: TooltipSpec,
+	x: number,
+	y: number,
+	screen: Rect,
+) {
+	const rect = tooltipRect(layout, spec.text, x, y);
+	const clip = intersect(rect, screen);
+	if (clip.x2 <= clip.x1 || clip.y2 <= clip.y1) return;
+	fill(ctx, spec.bgcolor, rect, clip);
+	fill(
+		ctx,
+		SKIN.SHADOW_3D,
+		{ x1: rect.x1, y1: rect.y1, x2: rect.x2, y2: rect.y1 + 1 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.SHADOW_3D,
+		{ x1: rect.x1, y1: rect.y1 + 1, x2: rect.x1 + 1, y2: rect.y2 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.HIGH_LIGHT_3D,
+		{ x1: rect.x2 - 1, y1: rect.y1 + 1, x2: rect.x2, y2: rect.y2 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.HIGH_LIGHT_3D,
+		{ x1: rect.x1 + 1, y1: rect.y2 - 1, x2: rect.x2 - 1, y2: rect.y2 },
+		clip,
+	);
+	const textRect = {
+		x1: rect.x1 + TEXT_DISTANCE_X,
+		y1: rect.y1,
+		x2: rect.x2,
+		y2: rect.y2,
+	};
+	drawTextBlock(
+		ctx,
+		layout.font,
+		{
+			rect: textRect,
+			clip,
+			text: spec.text,
+			halign: 'center',
+			valign: 'center',
+		},
+		spec.fontcolor,
+	);
+}
+
 export function renderFormspec(
 	ctx: CanvasRenderingContext2D,
 	layout: Layout,
@@ -177,5 +239,15 @@ export function renderFormspec(
 		if (el?.kind === 'button')
 			drawButton(ctx, layout.font, el, options.buttonState?.(i) ?? 'default');
 		else if (el?.kind === 'label') drawLabel(ctx, layout.font, el);
+	}
+	if (options.tooltip) {
+		drawTooltip(
+			ctx,
+			layout,
+			options.tooltip.spec,
+			options.tooltip.x,
+			options.tooltip.y,
+			screen,
+		);
 	}
 }

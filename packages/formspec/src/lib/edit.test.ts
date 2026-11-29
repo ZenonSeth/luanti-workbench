@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
 	appendElementEdit,
 	applyEdit,
+	associatedTooltips,
 	bgcolorEdit,
+	duplicateNames,
 	ELEMENT_DEFAULTS,
 	elementEdit,
 	elementRange,
 	geomRange,
 	headerEdit,
 	mapOffset,
+	mergeEdits,
 	moveElementEdit,
 	positionRange,
 	resizeBox,
@@ -264,13 +267,67 @@ describe('elementEdit and moveElementEdit', () => {
 			`${src}\nbutton[1,1;3,0.8;button;Button]`,
 		);
 		const emptyHeader = 'formspec_version[6]\nsize[8,6]';
+		const labelDef = ELEMENT_DEFAULTS.find((d) => d.key === 'label');
+		if (!labelDef) throw new Error('missing label default');
 		const firstEdit = appendElementEdit(
 			emptyHeader,
 			parseFormspec(emptyHeader),
-			serializeElement(ELEMENT_DEFAULTS[2].element),
+			serializeElement(labelDef.element),
 		);
 		expect(applyEdit(emptyHeader, firstEdit)).toBe(
 			'formspec_version[6]\nsize[8,6]\nlabel[1,1;Label]',
+		);
+	});
+});
+
+describe('duplicateNames', () => {
+	it('flags names shared by two or more elements and ignores tooltips and empty names', () => {
+		const src = [
+			'formspec_version[6]',
+			'size[8,6]',
+			'button[0,0;2,1;dup;A]',
+			'button_url[0,1;2,1;dup;B;https://example.com]',
+			'button_key[0,2;2,1;uniq;KEY_E]',
+			'button[0,3;2,1;;No name]',
+			'button[0,4;2,1;;Also no name]',
+			'tooltip[uniq;Does not conflict with button]',
+		].join('\n');
+		const { formspec } = parseFormspec(src);
+		expect([...duplicateNames(formspec.elements)]).toEqual(['dup']);
+	});
+});
+
+describe('associatedTooltips and mergeEdits', () => {
+	it('links name tooltips to buttons, area tooltips to area labels, and leaves orphans/standalone visible', () => {
+		const src = [
+			'formspec_version[6]',
+			'size[10,8]',
+			'button[0.5,0.5;2,1;b1;One]',
+			'label[0.5,2;3,1;Area label]',
+			'label[0.5,4;Point label]',
+			'tooltip[b1;Button tip]',
+			'tooltip[0.5,2;3,1;Label tip]',
+			'tooltip[0.5,0.5;2,1;Standalone over button]',
+			'tooltip[missing;Orphan tip]',
+		].join('\n');
+		const { formspec } = parseFormspec(src);
+		const assoc = associatedTooltips(formspec.elements);
+		expect(assoc.byOwner.get(0)).toBe(3); // b1 -> tooltip[b1;...]
+		expect(assoc.byOwner.get(1)).toBe(4); // area label -> tooltip[0.5,2;3,1;...]
+		expect(assoc.byOwner.has(2)).toBe(false); // point label
+		expect([...assoc.hidden].sort()).toEqual([3, 4]);
+	});
+
+	it('merges non-overlapping edits into one enclosing SourceEdit', () => {
+		const src = 'size[8,6]\nlabel[1,1;2,1;Hi]\ntooltip[1,1;2,1;Tip]';
+		const parsed = parseFormspec(src);
+		const e1 = elementEdit(src, parsed, 0, 'label[2,3;2,1;Hi]');
+		const e2 = elementEdit(src, parsed, 1, 'tooltip[2,3;2,1;Tip]');
+		if (!e1 || !e2) throw new Error('missing edits');
+		const merged = mergeEdits(src, [e2, e1]);
+		if (!merged) throw new Error('missing merged');
+		expect(applyEdit(src, merged)).toBe(
+			'size[8,6]\nlabel[2,3;2,1;Hi]\ntooltip[2,3;2,1;Tip]',
 		);
 	});
 });

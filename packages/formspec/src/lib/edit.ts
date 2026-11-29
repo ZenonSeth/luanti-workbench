@@ -1,15 +1,25 @@
 // Source edits made from the preview: find the text to replace inside an element's source range.
-import type {
-	ButtonElement,
-	HeaderKey,
-	LabelElement,
-	ParseResult,
+import {
+	type AreaTooltip,
+	type ButtonElement,
+	type Element,
+	type HeaderKey,
+	isButtonElement,
+	type LabelElement,
+	type ParseResult,
 } from './parse';
 
 export interface ElementDefault {
-	key: 'button' | 'button_exit' | 'label';
+	key:
+		| 'button'
+		| 'button_exit'
+		| 'button_url'
+		| 'button_url_exit'
+		| 'button_key'
+		| 'label'
+		| 'tooltip';
 	label: string;
-	element: ButtonElement | LabelElement;
+	element: ButtonElement | LabelElement | AreaTooltip;
 }
 
 export const ELEMENT_DEFAULTS: readonly ElementDefault[] = [
@@ -40,6 +50,47 @@ export const ELEMENT_DEFAULTS: readonly ElementDefault[] = [
 		},
 	},
 	{
+		key: 'button_url',
+		label: 'button_url[]',
+		element: {
+			type: 'button_url',
+			x: 1,
+			y: 1,
+			w: 3,
+			h: 0.8,
+			name: 'link',
+			label: 'Open link',
+			url: 'https://example.com',
+		},
+	},
+	{
+		key: 'button_url_exit',
+		label: 'button_url_exit[]',
+		element: {
+			type: 'button_url_exit',
+			x: 1,
+			y: 1,
+			w: 3,
+			h: 0.8,
+			name: 'link_exit',
+			label: 'Open & exit',
+			url: 'https://example.com',
+		},
+	},
+	{
+		key: 'button_key',
+		label: 'button_key[]',
+		element: {
+			type: 'button_key',
+			x: 1,
+			y: 1,
+			w: 3,
+			h: 0.8,
+			name: 'key',
+			label: 'KEY_KEY_E',
+		},
+	},
+	{
 		key: 'label',
 		label: 'label[]',
 		element: {
@@ -47,6 +98,19 @@ export const ELEMENT_DEFAULTS: readonly ElementDefault[] = [
 			x: 1,
 			y: 1,
 			text: 'Label',
+		},
+	},
+	{
+		key: 'tooltip',
+		label: 'tooltip[]',
+		element: {
+			type: 'tooltip',
+			mode: 'area',
+			x: 1,
+			y: 1,
+			w: 3,
+			h: 1,
+			text: 'Tooltip',
 		},
 	},
 ];
@@ -260,6 +324,111 @@ export function appendElementEdit(
 
 export function applyEdit(source: string, edit: SourceEdit): string {
 	return source.slice(0, edit.start) + edit.text + source.slice(edit.end);
+}
+
+/** Merges non-overlapping edits into one enclosing SourceEdit for a single undo step */
+export function mergeEdits(
+	source: string,
+	edits: readonly SourceEdit[],
+): SourceEdit | null {
+	if (edits.length === 0) return null;
+	if (edits.length === 1) return edits[0];
+	const sorted = [...edits].sort((a, b) => a.start - b.start);
+	const start = sorted[0].start;
+	const end = sorted[sorted.length - 1].end;
+	let text = '';
+	let cursor = start;
+	for (const e of sorted) {
+		text += source.slice(cursor, e.start) + e.text;
+		cursor = e.end;
+	}
+	text += source.slice(cursor, end);
+	return { start, end, text };
+}
+
+/** Returns the formspec field name owned by an element, if it is a named element */
+export function elementName(el: Element): string | undefined {
+	if (isButtonElement(el)) return el.name || undefined;
+	return undefined;
+}
+
+/** Element names used by more than one element in the formspec */
+export function duplicateNames(elements: readonly Element[]): Set<string> {
+	const seen = new Set<string>();
+	const dups = new Set<string>();
+	for (const el of elements) {
+		const name = elementName(el);
+		if (!name) continue;
+		if (seen.has(name)) dups.add(name);
+		else seen.add(name);
+	}
+	return dups;
+}
+
+export interface TooltipAssociations {
+	/** Element index -> its associated tooltip index */
+	byOwner: Map<number, number>;
+	/** Tooltip indices associated with an element (hidden from the Elements list) */
+	hidden: Set<number>;
+}
+
+/**
+ * Links tooltip[] elements to their owning elements for the editor:
+ * - named elements link to the last tooltip[name;...] with the same name
+ * - sized unnamed elements (area labels) link to the first unclaimed area tooltip with matching X,Y,W,H
+ */
+export function associatedTooltips(
+	elements: readonly Element[],
+): TooltipAssociations {
+	const byOwner = new Map<number, number>();
+	const hidden = new Set<number>();
+
+	const lastByName = new Map<string, number>();
+	const allByName = new Map<string, number[]>();
+	for (let i = 0; i < elements.length; i++) {
+		const el = elements[i];
+		if (el.type === 'tooltip' && el.mode === 'name') {
+			lastByName.set(el.name, i);
+			const list = allByName.get(el.name);
+			if (list) list.push(i);
+			else allByName.set(el.name, [i]);
+		}
+	}
+
+	for (let i = 0; i < elements.length; i++) {
+		const el = elements[i];
+		const name = elementName(el);
+		if (name) {
+			const ttIdx = lastByName.get(name);
+			if (ttIdx !== undefined) {
+				byOwner.set(i, ttIdx);
+				for (const idx of allByName.get(name) ?? []) hidden.add(idx);
+			}
+		} else if (
+			el.type === 'label' &&
+			el.w !== undefined &&
+			el.h !== undefined &&
+			(el.w !== 0 || el.h !== 0)
+		) {
+			for (let j = 0; j < elements.length; j++) {
+				if (hidden.has(j)) continue;
+				const tt = elements[j];
+				if (
+					tt.type === 'tooltip' &&
+					tt.mode === 'area' &&
+					tt.x === el.x &&
+					tt.y === el.y &&
+					tt.w === el.w &&
+					tt.h === el.h
+				) {
+					byOwner.set(i, j);
+					hidden.add(j);
+					break;
+				}
+			}
+		}
+	}
+	return { byOwner, hidden };
 }
 
 /** The one span that differs between two texts: [start, oldEnd) in `before` became [start, newEnd) in `after` */
