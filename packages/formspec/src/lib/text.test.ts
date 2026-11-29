@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getFont } from './font';
-import { textOrigin, wrapText } from './text';
+import { breakEditText, textOrigin, wrapText } from './text';
 
 const font = getFont(16);
 
@@ -57,5 +57,31 @@ describe('textOrigin', () => {
 		const r = { x1: 300, y1: 257, x2: 400, y2: 277 };
 		expect(textOrigin(font, 'Checked', r, 'start', 'center').y).toBe(258);
 		expect(textOrigin(font, 'Checked', r, 'start', 'font-center').y).toBe(257);
+	});
+});
+
+describe('breakEditText', () => {
+	it('wraps at spaces and keeps every explicit break, including leading and trailing ones', () => {
+		expect(breakEditText(font, 'AV AV AV', 46)).toEqual(['AV AV', 'AV']);
+		expect(breakEditText(font, 'a\n\nb\n', 100)).toEqual(['a', '', 'b', '']);
+		expect(breakEditText(font, '\nb', 100)).toEqual(['', 'b']);
+	});
+
+	it('treats \\r\\n and a lone \\r as one break', () => {
+		expect(breakEditText(font, 'a\r\nb\rc', 100)).toEqual(['a', 'b', 'c']);
+	});
+
+	it('does not split a word wider than the box, and gives empty text one empty line', () => {
+		expect(breakEditText(font, 'a WWWWWWWW b', 50)).toEqual([
+			'a',
+			'WWWWWWWW',
+			'b',
+		]);
+		expect(breakEditText(font, '', 100)).toEqual(['']);
+	});
+
+	it('leaves the last character out of the final word width, as the engine does', () => {
+		// "AV A": the last char is only appended as whitespace, so the width test sees "AV" and "A" apart
+		expect(breakEditText(font, 'AV AV', 25)).toEqual(['AV', 'AV']);
 	});
 });

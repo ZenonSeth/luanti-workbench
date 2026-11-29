@@ -103,9 +103,9 @@ describe('parseFormspec elements', () => {
 		expect(v2.diagnostics[0].level).toBe('error');
 	});
 
-	it('parses button_url, button_url_exit, and button_key', () => {
+	it('parses button_url and button_url_exit', () => {
 		const { formspec, diagnostics } = parseFormspec(
-			'formspec_version[6]size[8,6]button_url[1,1;3,0.8;docs;Docs;https://luanti.org]button_url_exit[1,2;3,0.8;site;Site;https://example.com]button_key[1,3;2,0.8;jump;KEY_SPACE]',
+			'formspec_version[6]size[8,6]button_url[1,1;3,0.8;docs;Docs;https://luanti.org]button_url_exit[1,2;3,0.8;site;Site;https://example.com]',
 		);
 		expect(diagnostics).toEqual([]);
 		expect(formspec.elements).toEqual([
@@ -128,15 +128,6 @@ describe('parseFormspec elements', () => {
 				name: 'site',
 				label: 'Site',
 				url: 'https://example.com',
-			},
-			{
-				type: 'button_key',
-				x: 1,
-				y: 3,
-				w: 2,
-				h: 0.8,
-				name: 'jump',
-				label: 'KEY_SPACE',
 			},
 		]);
 		const missingUrl = parseFormspec(
@@ -223,6 +214,93 @@ describe('parseFormspec elements', () => {
 		expect(unpos.diagnostics[0].level).toBe('warning');
 	});
 
+	it('parses textarea like field, and warns on its unpositioned form', () => {
+		const { formspec, diagnostics } = parseFormspec(
+			'formspec_version[6]size[8,6]textarea[0.5,1;4,2;notes;Notes;Line\\;1]textarea[0.5,4;4,1;;Read only;Text]',
+		);
+		expect(diagnostics).toEqual([]);
+		expect(formspec.elements).toEqual([
+			{
+				type: 'textarea',
+				x: 0.5,
+				y: 1,
+				w: 4,
+				h: 2,
+				name: 'notes',
+				label: 'Notes',
+				default: 'Line;1',
+			},
+			{
+				type: 'textarea',
+				x: 0.5,
+				y: 4,
+				w: 4,
+				h: 1,
+				name: '',
+				label: 'Read only',
+				default: 'Text',
+			},
+		]);
+
+		const unpos = parseFormspec(
+			'formspec_version[6]size[8,6]textarea[n;Lbl;Def]',
+		);
+		expect(unpos.formspec.elements[0].type).toBe('raw');
+		expect(unpos.diagnostics[0].message).toContain('textarea');
+	});
+
+	it('parses textlist items, selection and transparency', () => {
+		const { formspec, diagnostics } = parseFormspec(
+			'formspec_version[6]size[8,6]textlist[0.5,1;4,2;a;One,Two\\, too,,##Four;2;true]textlist[0.5,4;4,1;b;Solo]textlist[0.5,5;4,1;c;;;false]textlist[5,1;2,1;d;X;]',
+		);
+		expect(diagnostics).toEqual([]);
+		expect(formspec.elements).toEqual([
+			{
+				type: 'textlist',
+				x: 0.5,
+				y: 1,
+				w: 4,
+				h: 2,
+				name: 'a',
+				items: ['One', 'Two, too', '', '##Four'],
+				selected: 2,
+				transparent: true,
+			},
+			{
+				type: 'textlist',
+				x: 0.5,
+				y: 4,
+				w: 4,
+				h: 1,
+				name: 'b',
+				items: ['Solo'],
+			},
+			{
+				type: 'textlist',
+				x: 0.5,
+				y: 5,
+				w: 4,
+				h: 1,
+				name: 'c',
+				items: [],
+				transparent: false,
+			},
+			{ type: 'textlist', x: 5, y: 1, w: 2, h: 1, name: 'd', items: ['X'] },
+		]);
+	});
+
+	it('notes that textlist color prefixes are not shown yet', () => {
+		const { diagnostics } = parseFormspec(
+			'formspec_version[6]size[8,6]textlist[0,0;3,2;a;#ff8800Orange,Plain,#nothex,##Escaped]',
+		);
+		expect(diagnostics.map((d) => [d.level, d.message])).toEqual([
+			[
+				'info',
+				'textlist: #RRGGBB item colors are not shown in the preview yet',
+			],
+		]);
+	});
+
 	it('parses 3-arg and 4-arg checkboxes', () => {
 		const { formspec, diagnostics } = parseFormspec(
 			'formspec_version[6]size[8,6]checkbox[0.5,1;c1;Plain]checkbox[0.5,2;c2;On;true]checkbox[0.5,3;c3;Off;false]',
@@ -267,7 +345,6 @@ describe('serializeFormspec', () => {
 		'button[0.25,0.5;3,0.8;go;Go \\[now\\]\\; ok]',
 		'button_exit[4,0.5;3,0.8;quit;Quit]',
 		'button_url[0.25,1.5;3,0.8;docs;Docs;https://luanti.org]',
-		'button_key[4,1.5;3,0.8;k;KEY_KEY_E]',
 		'tooltip[go;Click to go]',
 		'tooltip[1,1;2,1;Zone;#304050;#ffd27f]',
 		'vertlabel[5,1;Hi]',
@@ -275,6 +352,9 @@ describe('serializeFormspec', () => {
 		'set_focus[f1;true]',
 		'field[0.5,3;3,0.8;f1;Name;Alice]',
 		'pwdfield[4,3;3,0.8;pw;Pass]',
+		'textarea[0.5,3.5;3,2;area;Notes;Some text]',
+		'textlist[4,3.5;3,2;tl;One,Two\\, too,##Three;2;true]',
+		'textlist[4,6;3,1;tl2;Solo;1]',
 		'checkbox[0.5,4.2;cb1;Check]',
 		'checkbox[4,4.2;cb2;Checked;true]',
 		'table[0,0;1,1;t;a]',

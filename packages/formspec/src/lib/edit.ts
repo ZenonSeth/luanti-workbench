@@ -12,6 +12,8 @@ import {
 	type ParseResult,
 	type PwdfieldElement,
 	type SetFocusElement,
+	type TextareaElement,
+	type TextlistElement,
 	type VertlabelElement,
 } from './parse';
 
@@ -21,12 +23,13 @@ export interface ElementDefault {
 		| 'button_exit'
 		| 'button_url'
 		| 'button_url_exit'
-		| 'button_key'
 		| 'label'
 		| 'vertlabel'
 		| 'box'
 		| 'field'
 		| 'pwdfield'
+		| 'textarea'
+		| 'textlist'
 		| 'checkbox'
 		| 'set_focus'
 		| 'tooltip';
@@ -38,6 +41,8 @@ export interface ElementDefault {
 		| BoxElement
 		| FieldElement
 		| PwdfieldElement
+		| TextareaElement
+		| TextlistElement
 		| CheckboxElement
 		| SetFocusElement
 		| AreaTooltip;
@@ -99,19 +104,6 @@ export const ELEMENT_DEFAULTS: readonly ElementDefault[] = [
 		},
 	},
 	{
-		key: 'button_key',
-		label: 'button_key[]',
-		element: {
-			type: 'button_key',
-			x: 1,
-			y: 1,
-			w: 3,
-			h: 0.8,
-			name: 'key',
-			label: 'KEY_KEY_E',
-		},
-	},
-	{
 		key: 'label',
 		label: 'label[]',
 		element: {
@@ -168,6 +160,33 @@ export const ELEMENT_DEFAULTS: readonly ElementDefault[] = [
 			h: 0.8,
 			name: 'password',
 			label: 'Password',
+		},
+	},
+	{
+		key: 'textarea',
+		label: 'textarea[]',
+		element: {
+			type: 'textarea',
+			x: 1,
+			y: 1,
+			w: 4,
+			h: 2,
+			name: 'textarea',
+			label: 'Text area',
+			default: '',
+		},
+	},
+	{
+		key: 'textlist',
+		label: 'textlist[]',
+		element: {
+			type: 'textlist',
+			x: 1,
+			y: 1,
+			w: 4,
+			h: 3,
+			name: 'textlist',
+			items: ['First', 'Second', 'Third'],
 		},
 	},
 	{
@@ -443,6 +462,8 @@ export function elementName(el: Element): string | undefined {
 		isButtonElement(el) ||
 		el.type === 'field' ||
 		el.type === 'pwdfield' ||
+		el.type === 'textarea' ||
+		el.type === 'textlist' ||
 		el.type === 'checkbox'
 	) {
 		return el.name || undefined;
@@ -463,7 +484,11 @@ export function unnamedSizedBox(el: Element): BoxGeom | null {
 	if (el.type === 'box' && (el.w !== 0 || el.h !== 0)) {
 		return { x: el.x, y: el.y, w: el.w, h: el.h };
 	}
-	if (el.type === 'field' && !el.name && (el.w !== 0 || el.h !== 0)) {
+	if (
+		(el.type === 'field' || el.type === 'textarea') &&
+		!el.name &&
+		(el.w !== 0 || el.h !== 0)
+	) {
 		return { x: el.x, y: el.y, w: el.w, h: el.h };
 	}
 	return null;

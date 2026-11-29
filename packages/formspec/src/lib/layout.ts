@@ -20,8 +20,15 @@ import {
 	isButtonElement,
 	type LabelElement,
 	type PwdfieldElement,
+	type TextareaElement,
+	type TextlistElement,
 	type VertlabelElement,
 } from './parse';
+import {
+	layoutScrollbar,
+	type ScrollbarLayout,
+	scrollbarWidth,
+} from './scrollbar';
 import {
 	DEFAULT_FONT_SIZE,
 	FORM_BGCOLOR,
@@ -29,7 +36,7 @@ import {
 	TOOLTIP_BGCOLOR,
 	TOOLTIP_TEXT,
 } from './skin';
-import { type Align, textOrigin, wrapText } from './text';
+import { type Align, breakEditText, textOrigin, wrapText } from './text';
 import { isYes } from './tokenize';
 
 const f = Math.fround;
@@ -96,6 +103,47 @@ export interface FieldLayout {
 	labelAbove: TextBlock | null;
 }
 
+export interface TextareaLayout {
+	kind: 'textarea';
+	element: TextareaElement;
+	rect: Rect;
+	clip: Rect;
+	/** False for a nameless textarea: no box, no cursor */
+	editable: boolean;
+	/** The text shown: the label of a nameless textarea without default text */
+	value: string;
+	/** One block per wrapped line, already moved by the scroll position */
+	lines: TextBlock[];
+	/** The '_' at the start of the text; null when read-only */
+	cursor: TextBlock | null;
+	labelAbove: TextBlock | null;
+	/** Null when the text fits */
+	scrollbar: ScrollbarLayout | null;
+	scrollbarClip: Rect;
+}
+
+export interface TextlistRow {
+	rect: Rect;
+	selected: boolean;
+	text: TextBlock;
+}
+
+export interface TextlistLayout {
+	kind: 'textlist';
+	element: TextlistElement;
+	rect: Rect;
+	clip: Rect;
+	/** No background and no border */
+	transparent: boolean;
+	rowHeight: number;
+	/** Rows at least partly in view */
+	rows: TextlistRow[];
+	/** Where the rows draw: the rect inside the border, without the scrollbar */
+	clientClip: Rect;
+	scrollbar: ScrollbarLayout | null;
+	scrollbarClip: Rect;
+}
+
 export type CheckboxIconKind = 'builtin' | '16' | '32' | '64';
 
 export interface CheckboxLayout {
@@ -128,6 +176,8 @@ export type ElementLayout =
 	| LabelLayout
 	| BoxLayout
 	| FieldLayout
+	| TextareaLayout
+	| TextlistLayout
 	| CheckboxLayout
 	| AreaTooltipLayout;
 
@@ -478,6 +528,245 @@ function layoutField(
 	};
 }
 
+/** The skin scale of config_guienv(): gui_scaling clamped 0.5..20 times the display density */
+export function skinScale(screen: Screen): number {
+	return f(
+		Math.min(Math.max(f(screen.guiScaling), 0.5), 20) * f(screen.density),
+	);
+}
+
+function layoutTextarea(
+	el: TextareaElement,
+	imgsize: number,
+	font: FontMetrics,
+	screen: Screen,
+	form: Rect,
+	clip: Rect,
+	scrollPos: number,
+): TextareaLayout {
+	const x = Math.trunc(f(f(el.x) * imgsize));
+	const y = Math.trunc(f(f(el.y) * imgsize));
+	const w = Math.trunc(f(f(el.w) * imgsize));
+	const h = Math.trunc(f(f(el.h) * imgsize));
+	const rect = {
+		x1: form.x1 + x,
+		y1: form.y1 + y,
+		x2: form.x1 + x + w,
+		y2: form.y1 + y + h,
+	};
+	const boxClip = intersect(rect, clip);
+	const editable = el.name !== '';
+	let { label, default: value } = el;
+	// createTextField swaps them for a nameless textarea without default text
+	if (!editable && value === '' && label !== '') {
+		value = label;
+		label = '';
+	}
+
+	const barWidth = scrollbarWidth(skinScale(screen));
+	// The scrollbar's width is taken off even while it is hidden
+	const lines = breakEditText(font, value, w - 10 - barWidth);
+	const frame = editable
+		? {
+				x1: rect.x1 + TEXT_DISTANCE_X + 1,
+				y1: rect.y1 + 1,
+				x2: rect.x2 - TEXT_DISTANCE_X - 1,
+				y2: rect.y2 - 1,
+			}
+		: { ...rect };
+	const lineHeight = font.lineHeight;
+	const textHeight = lines.length * lineHeight;
+	const frameHeight = frame.y2 - frame.y1;
+
+	let scrollbar: ScrollbarLayout | null = null;
+	let pos = 0;
+	const barRect = {
+		x1: rect.x2 - barWidth,
+		y1: rect.y1,
+		x2: rect.x2,
+		y2: rect.y2,
+	};
+	if (textHeight > frameHeight) {
+		frame.x2 -= barWidth;
+		scrollbar = layoutScrollbar(
+			barRect,
+			{
+				max: textHeight - frameHeight,
+				pageSize: textHeight,
+				smallStep: 3 * lineHeight,
+				largeStep: 10 * lineHeight,
+			},
+			scrollPos,
+		);
+		pos = scrollbar.pos;
+	}
+
+	const textClip = intersect(frame, boxClip);
+	const blocks: TextBlock[] = lines.map((text, i) => {
+		const y1 = frame.y1 + lineHeight * i - pos;
+		const lineRect = {
+			x1: frame.x1,
+			y1,
+			x2: frame.x1 + textDimension(font, text).width,
+			y2: y1 + lineHeight,
+		};
+		return {
+			rect: lineRect,
+			clip: textClip,
+			text,
+			halign: 'start',
+			valign: 'font-center',
+		};
+	});
+
+	let labelAbove: TextBlock | null = null;
+	if (label !== '') {
+		const labelRect = {
+			x1: rect.x1,
+			y1: rect.y1 - lineHeight,
+			x2: rect.x2,
+			y2: rect.y1,
+		};
+		labelAbove = {
+			rect: labelRect,
+			clip: intersect(labelRect, clip),
+			text: label,
+			halign: 'start',
+			valign: 'start',
+		};
+	}
+
+	return {
+		kind: 'textarea',
+		element: el,
+		rect,
+		clip: boxClip,
+		editable,
+		value,
+		lines: blocks,
+		cursor: editable ? { ...blocks[0], text: '_' } : null,
+		labelAbove,
+		scrollbar,
+		scrollbarClip: intersect(barRect, clip),
+	};
+}
+
+/** GUITable::setTextList, draw() and autoScroll(): rows of font height + 4 */
+function layoutTextlist(
+	el: TextlistElement,
+	imgsize: number,
+	font: FontMetrics,
+	screen: Screen,
+	form: Rect,
+	clip: Rect,
+	scrollPos: number | undefined,
+): TextlistLayout {
+	const x = Math.trunc(f(f(el.x) * imgsize));
+	const y = Math.trunc(f(f(el.y) * imgsize));
+	const w = Math.trunc(f(f(el.w) * imgsize));
+	const h = Math.trunc(f(f(el.h) * imgsize));
+	const rect = {
+		x1: form.x1 + x,
+		y1: form.y1 + y,
+		x2: form.x1 + x + w,
+		y2: form.y1 + y + h,
+	};
+	const boxClip = intersect(rect, clip);
+	const rowHeight = Math.max(font.lineHeight + 4, 1);
+	const count = el.items.length;
+	const totalHeight = rowHeight * count;
+	const scrollMax = Math.max(0, totalHeight - h);
+	const barWidth = scrollbarWidth(skinScale(screen));
+
+	// setSelected(): index is 1-based and clamped to the last row
+	let selected = -1;
+	if (el.selected !== undefined && count > 0 && el.selected - 1 >= 0)
+		selected = Math.min(el.selected - 1, count - 1);
+	let pos = scrollPos;
+	if (pos === undefined) {
+		// autoScroll() from position 0 brings the selected row into view
+		const minPos = selected * rowHeight - (h - rowHeight);
+		pos = selected >= 0 && minPos > 0 ? minPos : 0;
+	}
+
+	let scrollbar: ScrollbarLayout | null = null;
+	const barRect = {
+		x1: rect.x2 - barWidth,
+		y1: rect.y1,
+		x2: rect.x2,
+		y2: rect.y2,
+	};
+	if (scrollMax > 0) {
+		scrollbar = layoutScrollbar(
+			barRect,
+			{
+				max: scrollMax,
+				pageSize: totalHeight,
+				smallStep: rowHeight,
+				largeStep: 2 * rowHeight,
+			},
+			pos,
+		);
+		pos = scrollbar.pos;
+	} else {
+		pos = 0;
+	}
+
+	const clientClip = intersect(
+		{
+			x1: rect.x1 + 1,
+			y1: rect.y1 + 1,
+			x2: scrollbar ? barRect.x1 : rect.x2 - 1,
+			y2: rect.y2 - 1,
+		},
+		boxClip,
+	);
+	const rowMin = Math.trunc(pos / rowHeight);
+	const rowMax = Math.min(Math.trunc((pos + h - 1) / rowHeight) + 1, count);
+	const rows: TextlistRow[] = [];
+	let rowY = rect.y1 + rowMin * rowHeight - pos;
+	for (let i = rowMin; i < rowMax; i++) {
+		const rowRect = {
+			x1: rect.x1,
+			y1: rowY,
+			x2: scrollbar ? rect.x2 - barWidth : rect.x2,
+			y2: rowY + rowHeight,
+		};
+		const item = el.items[i];
+		rows.push({
+			rect: rowRect,
+			selected: i === selected,
+			text: {
+				rect: {
+					x1: rowRect.x1 + 6,
+					y1: rowRect.y1,
+					x2: rowRect.x1 + 0x7fff,
+					y2: rowRect.y2,
+				},
+				clip: clientClip,
+				// A leading "##" is an escaped "#"
+				text: item.startsWith('##') ? item.slice(1) : item,
+				halign: 'start',
+				valign: 'font-center',
+			},
+		});
+		rowY += rowHeight;
+	}
+
+	return {
+		kind: 'textlist',
+		element: el,
+		rect,
+		clip: boxClip,
+		transparent: el.transparent ?? false,
+		rowHeight,
+		rows,
+		clientClip,
+		scrollbar,
+		scrollbarClip: intersect(barRect, clip),
+	};
+}
+
 function layoutCheckbox(
 	el: CheckboxElement,
 	imgsize: number,
@@ -486,10 +775,7 @@ function layoutCheckbox(
 	form: Rect,
 	clip: Rect,
 ): CheckboxLayout {
-	// clientlauncher.cpp config_guienv(): gui_scaling clamped 0.5..20
-	const scale = f(
-		Math.min(Math.max(f(screen.guiScaling), 0.5), 20) * f(screen.density),
-	);
+	const scale = skinScale(screen);
 	const cbSize = Math.trunc(f(17 * scale));
 	const icon: CheckboxIconKind =
 		scale > 3.5 ? '64' : scale > 2 ? '32' : scale > 1.5 ? '16' : 'builtin';
@@ -554,19 +840,27 @@ function resolveInitialFocus(
 		else if (el.type === 'field' && el.name !== '' && el.name === targetName)
 			focused = i;
 		else if (el.type === 'pwdfield' && el.name === targetName) focused = i;
+		else if (el.type === 'textarea' && el.name !== '' && el.name === targetName)
+			focused = i;
+		else if (el.type === 'textlist' && el.name === targetName) focused = i;
 		else if (el.type === 'checkbox' && el.name === targetName) focused = i;
 	}
 	if (focused !== null) return focused;
 
-	// 1. first empty editbox
+	// 1. first empty editbox (a textarea is one even without a name)
 	for (let i = 0; i < laidOut.length; i++) {
 		const l = laidOut[i];
 		if (l?.kind === 'field' && l.editable && l.text.text === '') return i;
+		if (l?.kind === 'textarea' && l.value === '') return i;
 	}
 	// 2. first editbox
 	for (let i = 0; i < laidOut.length; i++) {
 		const l = laidOut[i];
-		if (l?.kind === 'field' && l.editable) return i;
+		if ((l?.kind === 'field' && l.editable) || l?.kind === 'textarea') return i;
+	}
+	// 3. first table
+	for (let i = 0; i < laidOut.length; i++) {
+		if (laidOut[i]?.kind === 'textlist') return i;
 	}
 	// 4. last button
 	for (let i = laidOut.length - 1; i >= 0; i--) {
@@ -620,6 +914,8 @@ function bgcolorState(
 }
 
 export interface LayoutOptions {
+	/** Scroll position in px of a textarea or textlist, by element index; the form's own start otherwise */
+	scroll?: ReadonlyMap<number, number>;
 	/** Fullscreen bg from formspec_fullscreen_bg_opacity / _color */
 	fullscreenBg?: Color;
 	measure?: MeasureChar;
@@ -700,7 +996,7 @@ export function layoutFormspec(
 	};
 	const formClip = intersect(form, screenRect);
 	const nameTooltips: Record<string, TooltipSpec> = {};
-	const elements = fs.elements.map((el) => {
+	const elements = fs.elements.map((el, i) => {
 		if (isButtonElement(el)) return layoutButton(el, imgsize, form, formClip);
 		if (el.type === 'label')
 			return layoutLabel(el, imgsize, font, form, formClip);
@@ -715,6 +1011,26 @@ export function layoutFormspec(
 			);
 		if (el.type === 'field' || el.type === 'pwdfield')
 			return layoutField(el, imgsize, font, form, formClip);
+		if (el.type === 'textarea')
+			return layoutTextarea(
+				el,
+				imgsize,
+				font,
+				screen,
+				form,
+				formClip,
+				options.scroll?.get(i) ?? 0,
+			);
+		if (el.type === 'textlist')
+			return layoutTextlist(
+				el,
+				imgsize,
+				font,
+				screen,
+				form,
+				formClip,
+				options.scroll?.get(i),
+			);
 		if (el.type === 'checkbox')
 			return layoutCheckbox(el, imgsize, font, screen, form, formClip);
 		if (el.type === 'tooltip') {
@@ -773,6 +1089,8 @@ export function elementAt(layout: Layout, x: number, y: number): number | null {
 			(el?.kind === 'button' ||
 				el?.kind === 'box' ||
 				el?.kind === 'field' ||
+				el?.kind === 'textarea' ||
+				el?.kind === 'textlist' ||
 				el?.kind === 'checkbox') &&
 			pointInside(el.clip, x, y)
 		)
@@ -798,6 +1116,8 @@ export function tooltipAt(
 		if (
 			(el?.kind === 'button' ||
 				el?.kind === 'field' ||
+				el?.kind === 'textarea' ||
+				el?.kind === 'textlist' ||
 				el?.kind === 'checkbox') &&
 			el.element.name
 		) {
@@ -856,6 +1176,8 @@ export function editBox(layout: Layout, i: number): Rect | null {
 		el.kind === 'button' ||
 		el.kind === 'box' ||
 		el.kind === 'field' ||
+		el.kind === 'textarea' ||
+		el.kind === 'textlist' ||
 		el.kind === 'checkbox' ||
 		el.kind === 'tooltip'
 	)

@@ -9,10 +9,14 @@ import {
 	type LabelLayout,
 	type Layout,
 	type Rect,
+	skinScale,
+	type TextareaLayout,
 	type TextBlock,
+	type TextlistLayout,
 	type TooltipSpec,
 	tooltipRect,
 } from './layout';
+import { ARROW_SPRITES, type ScrollbarLayout } from './scrollbar';
 import {
 	type ButtonState,
 	buttonColors,
@@ -133,6 +137,79 @@ function sunkenPane(
 		{ x1: r.x1 + 1, y1: r.y2 - 1, x2: r.x2 - 1, y2: r.y2 },
 		clip,
 	);
+}
+
+/** CGUISkin::drawColored3DSunkenPane with flat = true */
+function flatSunkenPane(
+	ctx: CanvasRenderingContext2D,
+	r: Rect,
+	clip: Rect,
+	bgcolor: Color | null,
+) {
+	if (bgcolor) fill(ctx, bgcolor, r, clip);
+	fill(
+		ctx,
+		SKIN.SHADOW_3D,
+		{ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y1 + 1 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.SHADOW_3D,
+		{ x1: r.x1, y1: r.y1 + 1, x2: r.x1 + 1, y2: r.y2 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.HIGH_LIGHT_3D,
+		{ x1: r.x2 - 1, y1: r.y1 + 1, x2: r.x2, y2: r.y2 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.HIGH_LIGHT_3D,
+		{ x1: r.x1 + 1, y1: r.y2 - 1, x2: r.x2 - 1, y2: r.y2 },
+		clip,
+	);
+}
+
+/** CGUIScrollBar::draw: the track, the thumb, then the two GUIButton arrows with their sprites */
+function drawScrollbar(
+	ctx: CanvasRenderingContext2D,
+	sb: ScrollbarLayout,
+	clip: Rect,
+	scale: number,
+) {
+	fill(ctx, SKIN.SCROLLBAR, sb.rect, clip);
+	const colors = buttonColors('default');
+	if (sb.thumb) buttonPane(ctx, sb.thumb, clip, colors, false);
+	// GUIButton::drawSprite scales the 7x10 sprite by floor(skin scale)
+	const k = Math.max(Math.floor(scale), 1);
+	const arrows = [
+		[sb.up, ARROW_SPRITES.up],
+		[sb.down, ARROW_SPRITES.down],
+	] as const;
+	for (const [button, rows] of arrows) {
+		if (!button) continue;
+		buttonPane(ctx, button, clip, colors, false);
+		const cx = Math.trunc((button.x1 + button.x2) / 2);
+		const cy = Math.trunc((button.y1 + button.y2) / 2);
+		const x0 = cx - Math.trunc((7 * k) / 2);
+		const y0 = cy - Math.trunc((10 * k) / 2);
+		rows.forEach((row, dy) => {
+			for (let dx = 0; dx < row.length; dx++) {
+				if (row[dx] !== '#') continue;
+				const x = x0 + dx * k;
+				const y = y0 + dy * k;
+				fill(
+					ctx,
+					SKIN.WINDOW_SYMBOL,
+					{ x1: x, y1: y, x2: x + k, y2: y + k },
+					clip,
+				);
+			}
+		});
+	}
 }
 
 /** StaticText::draw, then CGUITTFont::draw with the 1px shadow */
@@ -263,6 +340,35 @@ function drawField(
 		);
 	}
 	if (f.labelAbove) drawTextBlock(ctx, font, f.labelAbove, LABEL_TEXT);
+}
+
+function drawTextarea(
+	ctx: CanvasRenderingContext2D,
+	layout: Layout,
+	t: TextareaLayout,
+	focused: boolean,
+) {
+	const { font } = layout;
+	if (t.editable) sunkenPane(ctx, t.rect, t.clip, SKIN.WINDOW);
+	for (const line of t.lines) drawTextBlock(ctx, font, line, SKIN.BUTTON_TEXT);
+	if (focused && t.cursor) drawTextBlock(ctx, font, t.cursor, SKIN.BUTTON_TEXT);
+	if (t.scrollbar)
+		drawScrollbar(ctx, t.scrollbar, t.scrollbarClip, skinScale(layout.screen));
+	if (t.labelAbove) drawTextBlock(ctx, font, t.labelAbove, LABEL_TEXT);
+}
+
+function drawTextlist(
+	ctx: CanvasRenderingContext2D,
+	layout: Layout,
+	t: TextlistLayout,
+) {
+	if (!t.transparent) flatSunkenPane(ctx, t.rect, t.clip, SKIN.HIGH_LIGHT_3D);
+	for (const row of t.rows) {
+		if (row.selected) fill(ctx, SKIN.HIGH_LIGHT, row.rect, t.clientClip);
+		drawTextBlock(ctx, layout.font, row.text, SKIN.BUTTON_TEXT);
+	}
+	if (t.scrollbar)
+		drawScrollbar(ctx, t.scrollbar, t.scrollbarClip, skinScale(layout.screen));
 }
 
 /** Sprite 233 of Irrlicht's BuiltInFont.h (EGDI_CHECK_BOX_CHECKED) */
@@ -414,6 +520,9 @@ export function renderFormspec(
 		else if (el?.kind === 'box') fill(ctx, el.color, el.rect, el.clip);
 		else if (el?.kind === 'field')
 			drawField(ctx, layout.font, el, i === focused);
+		else if (el?.kind === 'textarea')
+			drawTextarea(ctx, layout, el, i === focused);
+		else if (el?.kind === 'textlist') drawTextlist(ctx, layout, el);
 		else if (el?.kind === 'checkbox')
 			drawCheckbox(
 				ctx,

@@ -280,6 +280,17 @@ describe('elementEdit and moveElementEdit', () => {
 	});
 });
 
+describe('ELEMENT_DEFAULTS', () => {
+	it('parses back to the element it was serialized from, with no diagnostics', () => {
+		for (const def of ELEMENT_DEFAULTS) {
+			const src = `formspec_version[6]\nsize[8,6]\n${serializeElement(def.element)}`;
+			const { formspec, diagnostics } = parseFormspec(src);
+			expect(diagnostics, def.key).toEqual([]);
+			expect(formspec.elements, def.key).toEqual([def.element]);
+		}
+	});
+});
+
 describe('duplicateNames', () => {
 	it('flags names shared by two or more elements and ignores tooltips and empty names', () => {
 		const src = [
@@ -287,7 +298,7 @@ describe('duplicateNames', () => {
 			'size[8,6]',
 			'button[0,0;2,1;dup;A]',
 			'button_url[0,1;2,1;dup;B;https://example.com]',
-			'button_key[0,2;2,1;uniq;KEY_E]',
+			'button_exit[0,2;2,1;uniq;E]',
 			'button[0,3;2,1;;No name]',
 			'button[0,4;2,1;;Also no name]',
 			'tooltip[uniq;Does not conflict with button]',
@@ -322,6 +333,24 @@ describe('associatedTooltips and mergeEdits', () => {
 		expect(assoc.byOwner.get(3)).toBe(8);
 		expect(assoc.byOwner.get(4)).toBe(6);
 		expect([...assoc.hidden].sort((a, b) => a - b)).toEqual([5, 6, 7, 8]);
+	});
+
+	it('links tooltips to textareas and textlists, by name or by area when nameless', () => {
+		const src = [
+			'formspec_version[6]',
+			'size[10,8]',
+			'textarea[0.5,0.5;3,2;notes;;Text]',
+			'textarea[0.5,3;3,2;;;Read only]',
+			'textlist[4,0.5;3,2;tl;A,B]',
+			'tooltip[notes;Notes tip]',
+			'tooltip[0.5,3;3,2;Read only tip]',
+			'tooltip[tl;List tip]',
+		].join('\n');
+		const { formspec } = parseFormspec(src);
+		const assoc = associatedTooltips(formspec.elements);
+		expect(assoc.byOwner.get(0)).toBe(3);
+		expect(assoc.byOwner.get(1)).toBe(4);
+		expect(assoc.byOwner.get(2)).toBe(5);
 	});
 
 	it('merges non-overlapping edits into one enclosing SourceEdit', () => {

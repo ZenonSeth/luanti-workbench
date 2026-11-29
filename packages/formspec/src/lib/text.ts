@@ -103,3 +103,49 @@ export function wrapText(
 	for (const l of out) broken = broken ? `${broken}\n${l}` : `${broken}${l}`;
 	return broken;
 }
+
+/** CGUIEditBox::breakText with word wrap and multi-line: the lines of a textarea, `width` being the room for text */
+export function breakEditText(
+	font: FontMetrics,
+	text: string,
+	width: number,
+): string[] {
+	const chars = Array.from(text.replace(/\r\n?/g, '\n'));
+	const w = (s: string) => textDimension(font, s).width;
+	const lines: string[] = [];
+	let line = '';
+	let word = '';
+	let whitespace = '';
+	let length = 0;
+
+	for (let i = 0; i < chars.length; i++) {
+		let c = chars[i];
+		const lineBreak = c === '\n';
+		if (lineBreak) c = '';
+		// The last character always lands here, so it joins the line as whitespace
+		if (c === ' ' || c === '' || i === chars.length - 1) {
+			const whiteLength = w(whitespace);
+			const wordLength = w(word);
+			if (length + wordLength + whiteLength > width && line.length > 0) {
+				length = wordLength;
+				lines.push(line);
+				line = word;
+			} else {
+				line += whitespace + word;
+				length += whiteLength + wordLength;
+			}
+			word = '';
+			whitespace = c;
+			if (lineBreak) {
+				lines.push(line + whitespace);
+				line = '';
+				whitespace = '';
+				length = 0;
+			}
+		} else {
+			word += c;
+		}
+	}
+	lines.push(line + whitespace + word);
+	return lines;
+}

@@ -2,6 +2,7 @@
 import { parseColor } from './color';
 import {
 	atof,
+	atoi,
 	isNumber,
 	isYes,
 	splitEscaped,
@@ -33,15 +34,13 @@ export type ButtonType =
 	| 'button'
 	| 'button_exit'
 	| 'button_url'
-	| 'button_url_exit'
-	| 'button_key';
+	| 'button_url_exit';
 
 const BUTTON_TYPES: ReadonlySet<string> = new Set<ButtonType>([
 	'button',
 	'button_exit',
 	'button_url',
 	'button_url_exit',
-	'button_key',
 ]);
 
 export function isButtonType(type: string): type is ButtonType {
@@ -120,6 +119,35 @@ export interface FieldElement {
 	default: string;
 }
 
+/** Multi-line field; without a name it is a read-only multi-line label */
+export interface TextareaElement {
+	type: 'textarea';
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	name: string;
+	/** Unescaped label */
+	label: string;
+	/** Unescaped default text */
+	default: string;
+}
+
+export interface TextlistElement {
+	type: 'textlist';
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	name: string;
+	/** Unescaped items; a "#RRGGBB" prefix is kept as text */
+	items: string[];
+	/** 1-based row from the 5th argument; undefined when it is omitted or empty */
+	selected?: number;
+	/** Undefined when the 6th argument is omitted */
+	transparent?: boolean;
+}
+
 export interface PwdfieldElement {
 	type: 'pwdfield';
 	x: number;
@@ -186,6 +214,8 @@ export type Element =
 	| VertlabelElement
 	| BoxElement
 	| FieldElement
+	| TextareaElement
+	| TextlistElement
 	| PwdfieldElement
 	| SetFocusElement
 	| CheckboxElement
@@ -237,11 +267,12 @@ const SUPPORTED = new Set([
 	'button_exit',
 	'button_url',
 	'button_url_exit',
-	'button_key',
 	'label',
 	'vertlabel',
 	'box',
 	'field',
+	'textarea',
+	'textlist',
 	'pwdfield',
 	'set_focus',
 	'checkbox',
@@ -469,24 +500,29 @@ function parseBox(p: Parser, body: string): boolean {
 	return true;
 }
 
-function parseField(p: Parser, body: string): boolean {
-	const args = p.args('field', body, 3, 5);
+/** field[] and textarea[] share parseField(): 3 or 4 arguments make the unpositioned form */
+function parseField(
+	p: Parser,
+	type: 'field' | 'textarea',
+	body: string,
+): boolean {
+	const args = p.args(type, body, 3, 5);
 	if (!args) return false;
 	if (args.length === 3 || args.length === 4) {
 		p.report(
 			'warning',
-			'field: unpositioned 3/4-argument form is not supported in the preview',
+			`${type}: unpositioned 3/4-argument form is not supported in the preview`,
 		);
 		return false;
 	}
-	const pos = p.vec2('field', 'position', args[0]);
+	const pos = p.vec2(type, 'position', args[0]);
 	if (!pos) return false;
-	const geom = p.vec2('field', 'size', args[1]);
+	const geom = p.vec2(type, 'size', args[1]);
 	if (!geom) return false;
 	if (!p.header.size)
-		p.report('warning', 'field: used without a size[] element');
+		p.report('warning', `${type}: used without a size[] element`);
 	p.push({
-		type: 'field',
+		type,
 		x: pos.x,
 		y: pos.y,
 		w: geom.x,
@@ -495,6 +531,38 @@ function parseField(p: Parser, body: string): boolean {
 		label: unescapeString(args[3]),
 		default: unescapeString(args[4]),
 	});
+	return true;
+}
+
+function parseTextlist(p: Parser, body: string): boolean {
+	const args = p.args('textlist', body, 4, 6);
+	if (!args) return false;
+	const pos = p.vec2('textlist', 'position', args[0]);
+	if (!pos) return false;
+	const geom = p.vec2('textlist', 'size', args[1]);
+	if (!geom) return false;
+	if (!p.header.size)
+		p.report('warning', 'textlist: used without a size[] element');
+	const items = args[3]
+		? splitEscaped(args[3], ',').map((item) => unescapeString(item))
+		: [];
+	if (items.some((item) => /^#[0-9a-fA-F]{6}/.test(item)))
+		p.report(
+			'info',
+			'textlist: #RRGGBB item colors are not shown in the preview yet',
+		);
+	const el: TextlistElement = {
+		type: 'textlist',
+		x: pos.x,
+		y: pos.y,
+		w: geom.x,
+		h: geom.y,
+		name: args[2],
+		items,
+	};
+	if (args.length >= 5 && args[4] !== '') el.selected = atoi(args[4]);
+	if (args.length >= 6) el.transparent = isYes(args[5]);
+	p.push(el);
 	return true;
 }
 
@@ -654,7 +722,9 @@ function parseBodyElement(p: Parser, text: string) {
 	else if (name === 'label') handled = parseLabel(p, body);
 	else if (name === 'vertlabel') handled = parseVertlabel(p, body);
 	else if (name === 'box') handled = parseBox(p, body);
-	else if (name === 'field') handled = parseField(p, body);
+	else if (name === 'field' || name === 'textarea')
+		handled = parseField(p, name, body);
+	else if (name === 'textlist') handled = parseTextlist(p, body);
 	else if (name === 'pwdfield') handled = parsePwdfield(p, body);
 	else if (name === 'set_focus') handled = parseSetFocus(p, body);
 	else if (name === 'checkbox') handled = parseCheckbox(p, body);

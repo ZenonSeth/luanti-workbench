@@ -53,13 +53,14 @@ describe('validateFormspec', () => {
 		]);
 	});
 
-	it('errors on empty pwdfield/checkbox/set_focus names but allows unnamed field', () => {
+	it('errors on empty pwdfield/textlist/checkbox/set_focus names but allows unnamed field and textarea', () => {
 		const parsed = parseFormspec(
-			'formspec_version[6]size[8,6]field[0,0;3,1;;Read label;]pwdfield[0,1;3,1;;Pass]checkbox[0,2;;Check]set_focus[]',
+			'formspec_version[6]size[8,6]field[0,0;3,1;;Read label;]textarea[0,3;3,1;;Read;Text]pwdfield[0,1;3,1;;Pass]textlist[0,4;3,1;;A,B]checkbox[0,2;;Check]set_focus[]',
 		);
 		const diags = validateFormspec(parsed);
 		expect(diags.map((d) => d.message)).toEqual([
 			'pwdfield: element name is empty',
+			'textlist: element name is empty',
 			'checkbox: element name is empty',
 			'set_focus: element name is empty',
 		]);

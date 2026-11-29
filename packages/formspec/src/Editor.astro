@@ -111,8 +111,9 @@ const SAMPLE = [
 			<p class="text-base-content/75">
 				<code>size</code>, <code>position</code>, <code>anchor</code>, <code>padding</code>, <code>bgcolor</code>,
 				<code>button</code>, <code>button_exit</code>, <code>button_url</code>, <code>button_url_exit</code>,
-				<code>button_key</code>, <code>label</code>, <code>vertlabel</code>, <code>box</code>, <code>field</code>,
-				<code>pwdfield</code>, <code>checkbox</code>, <code>set_focus</code> and <code>tooltip</code>. Other elements
+				<code>label</code>, <code>vertlabel</code>, <code>box</code>, <code>field</code>,
+				<code>pwdfield</code>, <code>textarea</code>, <code>textlist</code>, <code>checkbox</code>,
+				<code>set_focus</code> and <code>tooltip</code>. Other elements
 				are listed under the source as not shown yet. Before formspec_version 3 the engine draws boxes behind buttons
 				and labels after everything else.
 			</p>
@@ -121,8 +122,9 @@ const SAMPLE = [
 			<h3 class="mb-1 text-sm font-semibold">Interactive preview</h3>
 			<p class="text-base-content/75">
 				With Edit turned off, elements react to the mouse as in game: buttons light up while hovered and darken while
-				pressed, clicking a field moves focus to it, and clicking a checkbox toggles it. Labels and vertlabels let the
-				pointer pass through, as in the engine.
+				pressed, clicking a field moves focus to it, and clicking a checkbox toggles it. Textareas and textlists scroll
+				with the mouse wheel and their scrollbar (arrows, thumb and track). Labels and vertlabels let the pointer pass
+				through, as in the engine.
 			</p>
 		</div>
 		<div>
@@ -439,7 +441,6 @@ const SAMPLE = [
 								<option value="button_exit">button_exit</option>
 								<option value="button_url">button_url</option>
 								<option value="button_url_exit">button_url_exit</option>
-								<option value="button_key">button_key</option>
 							</select>
 						</label>
 						<div class="grid grid-cols-2 gap-2">
@@ -551,6 +552,7 @@ const SAMPLE = [
 							<select name="fldType" class="select select-sm font-mono">
 								<option value="field">field</option>
 								<option value="pwdfield">pwdfield</option>
+								<option value="textarea">textarea</option>
 							</select>
 						</label>
 						<div class="grid grid-cols-2 gap-2">
@@ -587,6 +589,52 @@ const SAMPLE = [
 						<label id="props-fld-default" class="flex flex-col gap-1">
 							<span class="label text-xs">Default</span>
 							<input name="fldDefault" type="text" class="input input-sm" />
+						</label>
+						<label id="props-fld-area-default" class="hidden flex-col gap-1">
+							<span class="label text-xs">Default</span>
+							<textarea name="fldAreaDefault" rows="3" class="textarea textarea-sm w-full"></textarea>
+						</label>
+					</div>
+
+					<div id="props-textlist" class="hidden flex-col gap-2">
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">X</span>
+								<input name="tlX" type="number" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Y</span>
+								<input name="tlY" type="number" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">W</span>
+								<input name="tlW" type="number" min="0" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">H</span>
+								<input name="tlH" type="number" min="0" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Name</span>
+							<input name="tlName" type="text" spellcheck="false" class="input input-sm font-mono" />
+							<span id="props-tl-name-conflict" class="text-warning hidden text-xs">
+								Another element also uses this name.
+							</span>
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Items, one per line</span>
+							<textarea name="tlItems" rows="5" spellcheck="false" class="textarea textarea-sm w-full"></textarea>
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Selected row (1 is the first)</span>
+							<input name="tlSelected" type="number" min="0" step="1" placeholder="none" class="input input-sm" />
+						</label>
+						<label class="label mt-1 cursor-pointer gap-2 text-xs">
+							<input name="tlTransparent" type="checkbox" class="checkbox checkbox-xs" />
+							Transparent (no background or border)
 						</label>
 					</div>
 
@@ -841,9 +889,11 @@ const SAMPLE = [
 		isUrlButtonType,
 		type ParseResult,
 		parseFormspec,
+		type TextlistElement,
 		type TooltipElement,
 	} from './lib/parse';
 	import { type CheckboxImages, FONT_FAMILY, renderFormspec } from './lib/render';
+	import { clampScroll, type ScrollbarLayout, scrollbarPartAt, scrollPosAtMouse } from './lib/scrollbar';
 	import { formatNumber, serializeElement, serializeHeaderElement } from './lib/serialize';
 	import { diagnosticSeverity, diagnosticSummary, validateFormspec } from './lib/validate';
 	import arimoUrl from './assets/Arimo-Regular.ttf?url';
@@ -881,6 +931,9 @@ const SAMPLE = [
 	const propsField = $('#props-field');
 	const propsFldNameConflict = $('#props-fld-name-conflict');
 	const propsFldDefault = $('#props-fld-default');
+	const propsFldAreaDefault = $('#props-fld-area-default');
+	const propsTextlist = $('#props-textlist');
+	const propsTlNameConflict = $('#props-tl-name-conflict');
 	const propsCheckbox = $('#props-checkbox');
 	const propsCbNameConflict = $('#props-cb-name-conflict');
 	const propsSetFocus = $('#props-set-focus');
@@ -1030,6 +1083,10 @@ const SAMPLE = [
 	let pressed: number | null = null;
 	let previewFocus: number | null | undefined = undefined;
 	const checkboxOverrides = new Map<number, boolean>();
+	/** Scroll positions in px of textareas and textlists, kept while Edit is off */
+	const scrollPositions = new Map<number, number>();
+	/** A scrollbar thumb being dragged; `grab` is the pointer's distance from the thumb's top */
+	let scrollDrag: { i: number; pointerId: number; grab: number } | null = null;
 	const checkboxIcons: CheckboxImages = {};
 	/** Pointer position in canvas px for preview-mode tooltips */
 	let pointer: { x: number; y: number } | null = null;
@@ -1060,7 +1117,9 @@ const SAMPLE = [
 			isButtonElement(el) ||
 			el.type === 'box' ||
 			el.type === 'field' ||
-			el.type === 'pwdfield'
+			el.type === 'pwdfield' ||
+			el.type === 'textarea' ||
+			el.type === 'textlist'
 		)
 			return true;
 		if (el.type === 'tooltip' && el.mode === 'area') return true;
@@ -1246,7 +1305,11 @@ const SAMPLE = [
 	}
 
 	function relayout() {
-		layout = layoutFormspec(shownFormspec(), readScreen(), { measure, fullscreenBg: readFullscreenBg() });
+		layout = layoutFormspec(shownFormspec(), readScreen(), {
+			measure,
+			fullscreenBg: readFullscreenBg(),
+			scroll: editMode.checked ? undefined : scrollPositions,
+		});
 		draw();
 	}
 
@@ -1410,7 +1473,6 @@ const SAMPLE = [
 			case 'button_exit':
 			case 'button_url':
 			case 'button_url_exit':
-			case 'button_key':
 				return el.label && el.name ? `${el.label} (${el.name})` : el.label || el.name || '(empty)';
 			case 'label':
 			case 'vertlabel':
@@ -1421,6 +1483,12 @@ const SAMPLE = [
 				return el.label && el.name
 					? `${el.label} (${el.name})`
 					: el.label || el.name || el.default || '(empty)';
+			case 'textarea':
+				return el.label && el.name
+					? `${el.label} (${el.name})`
+					: el.label || el.name || el.default.replace(/\s+/g, ' ') || '(empty)';
+			case 'textlist':
+				return `${el.name || '(no name)'} (${el.items.length} ${el.items.length === 1 ? 'item' : 'items'})`;
 			case 'pwdfield':
 			case 'checkbox':
 				return el.label && el.name ? `${el.label} (${el.name})` : el.label || el.name || '(empty)';
@@ -1530,7 +1598,8 @@ const SAMPLE = [
 		const showButton = isButtonElement(el);
 		const showLabel = el?.type === 'label' || el?.type === 'vertlabel';
 		const showBox = el?.type === 'box';
-		const showField = el?.type === 'field' || el?.type === 'pwdfield';
+		const showField = el?.type === 'field' || el?.type === 'pwdfield' || el?.type === 'textarea';
+		const showTextlist = el?.type === 'textlist';
 		const showCheckbox = el?.type === 'checkbox';
 		const showSetFocus = el?.type === 'set_focus';
 		const showTooltip = el?.type === 'tooltip';
@@ -1546,6 +1615,8 @@ const SAMPLE = [
 		propsBox.classList.toggle('flex', showBox);
 		propsField.classList.toggle('hidden', !showField);
 		propsField.classList.toggle('flex', showField);
+		propsTextlist.classList.toggle('hidden', !showTextlist);
+		propsTextlist.classList.toggle('flex', showTextlist);
 		propsCheckbox.classList.toggle('hidden', !showCheckbox);
 		propsCheckbox.classList.toggle('flex', showCheckbox);
 		propsSetFocus.classList.toggle('hidden', !showSetFocus);
@@ -1585,8 +1656,9 @@ const SAMPLE = [
 			propField('boxW').value = formatNumber(el.w);
 			propField('boxH').value = formatNumber(el.h);
 			propField('boxColor').value = el.color;
-		} else if (el?.type === 'field' || el?.type === 'pwdfield') {
+		} else if (el?.type === 'field' || el?.type === 'pwdfield' || el?.type === 'textarea') {
 			const isPwd = el.type === 'pwdfield';
+			const isArea = el.type === 'textarea';
 			propField('fldType').value = el.type;
 			propField('fldX').value = formatNumber(el.x);
 			propField('fldY').value = formatNumber(el.y);
@@ -1595,9 +1667,23 @@ const SAMPLE = [
 			propField('fldName').value = el.name;
 			propsFldNameConflict.classList.toggle('hidden', !el.name || !dupNames.has(el.name));
 			propField('fldLabel').value = el.label;
-			propsFldDefault.classList.toggle('hidden', isPwd);
-			propsFldDefault.classList.toggle('flex', !isPwd);
-			propField('fldDefault').value = el.type === 'field' ? el.default : '';
+			propsFldDefault.classList.toggle('hidden', isPwd || isArea);
+			propsFldDefault.classList.toggle('flex', !isPwd && !isArea);
+			propsFldAreaDefault.classList.toggle('hidden', !isArea);
+			propsFldAreaDefault.classList.toggle('flex', isArea);
+			const def = el.type === 'pwdfield' ? '' : el.default;
+			propField('fldDefault').value = def;
+			propField('fldAreaDefault').value = def;
+		} else if (el?.type === 'textlist') {
+			propField('tlX').value = formatNumber(el.x);
+			propField('tlY').value = formatNumber(el.y);
+			propField('tlW').value = formatNumber(el.w);
+			propField('tlH').value = formatNumber(el.h);
+			propField('tlName').value = el.name;
+			propsTlNameConflict.classList.toggle('hidden', !el.name || !dupNames.has(el.name));
+			propField('tlItems').value = el.items.join('\n');
+			propField('tlSelected').value = el.selected === undefined ? '' : String(el.selected);
+			(propField('tlTransparent') as HTMLInputElement).checked = Boolean(el.transparent);
 		} else if (el?.type === 'checkbox') {
 			propField('cbX').value = formatNumber(el.x);
 			propField('cbY').value = formatNumber(el.y);
@@ -1725,15 +1811,15 @@ const SAMPLE = [
 				return undefined;
 			return { type: 'box', x, y, w, h, color };
 		}
-		if (el.type === 'field' || el.type === 'pwdfield') {
-			const isPwd = propField('fldType').value === 'pwdfield';
+		if (el.type === 'field' || el.type === 'pwdfield' || el.type === 'textarea') {
+			const kind = propField('fldType').value;
 			const x = propNumber('fldX');
 			const y = propNumber('fldY');
 			const w = propNumber('fldW');
 			const h = propNumber('fldH');
 			const name = propField('fldName').value;
 			const label = propField('fldLabel').value;
-			const def = propField('fldDefault').value;
+			const def = propField(kind === 'textarea' ? 'fldAreaDefault' : 'fldDefault').value;
 			if (
 				x === undefined ||
 				y === undefined ||
@@ -1746,9 +1832,44 @@ const SAMPLE = [
 				/[[\];]/.test(name)
 			)
 				return undefined;
-			return isPwd
-				? { type: 'pwdfield', x, y, w, h, name, label }
-				: { type: 'field', x, y, w, h, name, label, default: def };
+			if (kind === 'pwdfield') return { type: 'pwdfield', x, y, w, h, name, label };
+			return { type: kind === 'textarea' ? 'textarea' : 'field', x, y, w, h, name, label, default: def };
+		}
+		if (el.type === 'textlist') {
+			const x = propNumber('tlX');
+			const y = propNumber('tlY');
+			const w = propNumber('tlW');
+			const h = propNumber('tlH');
+			const name = propField('tlName').value;
+			const itemsText = propField('tlItems').value;
+			const sel = propNumber('tlSelected');
+			const transparent = (propField('tlTransparent') as HTMLInputElement).checked;
+			if (
+				x === undefined ||
+				y === undefined ||
+				w === undefined ||
+				h === undefined ||
+				!Number.isFinite(x) ||
+				!Number.isFinite(y) ||
+				!(w >= 0) ||
+				!(h >= 0) ||
+				(sel !== undefined && !Number.isInteger(sel)) ||
+				/[[\];]/.test(name)
+			)
+				return undefined;
+			const next: TextlistElement = {
+				type: 'textlist',
+				x,
+				y,
+				w,
+				h,
+				name,
+				items: itemsText === '' ? [] : itemsText.split('\n'),
+			};
+			if (sel !== undefined) next.selected = sel;
+			// An omitted 6th argument stays omitted until the box is ticked
+			if (transparent || el.transparent !== undefined) next.transparent = transparent;
+			return next;
 		}
 		if (el.type === 'checkbox') {
 			const x = propNumber('cbX');
@@ -1867,7 +1988,7 @@ const SAMPLE = [
 
 	// ---- pointer -----------------------------------------------------------------
 
-	function canvasPoint(e: PointerEvent): { x: number; y: number } {
+	function canvasPoint(e: MouseEvent): { x: number; y: number } {
 		const r = canvas.getBoundingClientRect();
 		return {
 			x: Math.floor(((e.clientX - r.left) * canvas.width) / r.width),
@@ -2040,7 +2161,27 @@ const SAMPLE = [
 		}
 	}
 
+	/** The scrollbar of a textarea or textlist */
+	function scrollbarOf(i: number): ScrollbarLayout | null {
+		const el = layout.elements[i];
+		return el?.kind === 'textarea' || el?.kind === 'textlist' ? el.scrollbar : null;
+	}
+
+	function scrollTo(i: number, pos: number) {
+		const sb = scrollbarOf(i);
+		if (!sb) return;
+		const next = clampScroll(pos, sb.max);
+		if (next === sb.pos) return;
+		scrollPositions.set(i, next);
+		relayout();
+	}
+
 	canvas.addEventListener('pointermove', (e) => {
+		if (scrollDrag && e.pointerId === scrollDrag.pointerId) {
+			const sb = scrollbarOf(scrollDrag.i);
+			if (sb) scrollTo(scrollDrag.i, scrollPosAtMouse(sb, canvasPoint(e).y, scrollDrag.grab));
+			return;
+		}
 		if (editMode.checked) editMove(e);
 		else {
 			const p = canvasPoint(e);
@@ -2058,12 +2199,31 @@ const SAMPLE = [
 		const p = canvasPoint(e);
 		const i = elementAt(layout, p.x, p.y);
 		const el = i === null ? null : layout.elements[i];
+		const sb = i === null ? null : scrollbarOf(i);
+		const part = sb ? scrollbarPartAt(sb, p.x, p.y) : null;
+		if (i !== null && sb && part) {
+			// GUIScrollBar: arrows step, the thumb drags, the track jumps there and drags from its middle
+			if (part === 'up') scrollTo(i, sb.pos - sb.smallStep);
+			else if (part === 'down') scrollTo(i, sb.pos + sb.smallStep);
+			else {
+				canvas.setPointerCapture(e.pointerId);
+				if (part === 'thumb' && sb.thumb) {
+					scrollDrag = { i, pointerId: e.pointerId, grab: p.y - sb.thumb.y1 };
+				} else {
+					scrollDrag = { i, pointerId: e.pointerId, grab: Math.trunc(sb.thumbHeight / 2) };
+					scrollTo(i, scrollPosAtMouse(sb, p.y));
+				}
+			}
+			return;
+		}
 		const pressable = isPressable(i);
 		if (pressable) canvas.setPointerCapture(e.pointerId);
 		let focusChanged = false;
 		if (
 			el?.kind === 'button' ||
 			el?.kind === 'checkbox' ||
+			el?.kind === 'textarea' ||
+			el?.kind === 'textlist' ||
 			(el?.kind === 'field' && el.editable)
 		) {
 			const curFocus = previewFocus === undefined ? layout.initialFocus : previewFocus;
@@ -2076,6 +2236,10 @@ const SAMPLE = [
 		if (focusChanged) draw();
 	});
 	const release = (e: PointerEvent) => {
+		if (scrollDrag && e.pointerId === scrollDrag.pointerId) {
+			scrollDrag = null;
+			return;
+		}
 		if (editMode.checked) return editUp(e, e.type === 'pointercancel');
 		const wasPressed = pressed;
 		const p = canvasPoint(e);
@@ -2098,6 +2262,22 @@ const SAMPLE = [
 	};
 	canvas.addEventListener('pointerup', release);
 	canvas.addEventListener('pointercancel', release);
+	// GUIEditBox scrolls by the small step, GUITable by 3 half rows
+	canvas.addEventListener(
+		'wheel',
+		(e) => {
+			if (editMode.checked || e.deltaY === 0) return;
+			const p = canvasPoint(e);
+			const i = elementAt(layout, p.x, p.y);
+			const el = i === null ? null : layout.elements[i];
+			const sb = i === null ? null : scrollbarOf(i);
+			if (i === null || !el || !sb) return;
+			const step = el.kind === 'textlist' ? Math.trunc((3 * el.rowHeight) / 2) : sb.smallStep;
+			scrollTo(i, sb.pos + (e.deltaY > 0 ? step : -step));
+			e.preventDefault();
+		},
+		{ passive: false },
+	);
 
 	function applyEditMode() {
 		const editing = editMode.checked;
@@ -2107,12 +2287,17 @@ const SAMPLE = [
 		pressed = null;
 		previewFocus = undefined;
 		checkboxOverrides.clear();
+		scrollPositions.clear();
+		scrollDrag = null;
 		pointer = null;
 		tooltipShown = false;
 		editHovered = null;
 		hoveredHandle = null;
 		drag = null;
-		if (parsed) select(null, false);
+		if (parsed) {
+			relayout();
+			select(null, false);
+		}
 	}
 	editMode.addEventListener('change', applyEditMode);
 
@@ -2150,6 +2335,8 @@ const SAMPLE = [
 		pressed = null;
 		previewFocus = undefined;
 		checkboxOverrides.clear();
+		scrollPositions.clear();
+		scrollDrag = null;
 		editHovered = null;
 		hoveredHandle = null;
 		drag = null;

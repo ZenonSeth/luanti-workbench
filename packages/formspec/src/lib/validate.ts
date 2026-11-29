@@ -16,6 +16,7 @@ export function validateFormspec(result: ParseResult): Diagnostic[] {
 		if (
 			isButtonElement(el) ||
 			el.type === 'pwdfield' ||
+			el.type === 'textlist' ||
 			el.type === 'checkbox'
 		) {
 			if (!el.name) {

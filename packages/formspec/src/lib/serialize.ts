@@ -23,8 +23,7 @@ export function serializeElement(el: Element): string {
 		case 'button':
 		case 'button_exit':
 		case 'button_url':
-		case 'button_url_exit':
-		case 'button_key': {
+		case 'button_url_exit': {
 			const url = isUrlButtonType(el.type) ? `;${el.url ?? ''}` : '';
 			return `${el.type}[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.name};${formspecEscape(el.label)}${url}]`;
 		}
@@ -41,6 +40,17 @@ export function serializeElement(el: Element): string {
 			return `box[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.color}]`;
 		case 'field':
 			return `field[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.name};${formspecEscape(el.label)};${formspecEscape(el.default)}]`;
+		case 'textarea':
+			return `textarea[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.name};${formspecEscape(el.label)};${formspecEscape(el.default)}]`;
+		case 'textlist': {
+			const geom = `${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)}`;
+			const items = el.items.map(formspecEscape).join(',');
+			let tail = '';
+			if (el.transparent !== undefined)
+				tail = `;${el.selected ?? ''};${el.transparent}`;
+			else if (el.selected !== undefined) tail = `;${el.selected}`;
+			return `textlist[${geom};${el.name};${items}${tail}]`;
+		}
 		case 'pwdfield':
 			return `pwdfield[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.name};${formspecEscape(el.label)}]`;
 		case 'set_focus':

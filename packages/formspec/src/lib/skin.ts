@@ -14,6 +14,12 @@ export const SKIN = {
 	FACE_3D: argb(185, 85, 85, 85),
 	HIGH_LIGHT_3D: argb(255, 30, 30, 30),
 	BUTTON_TEXT: argb(255, 255, 255, 255),
+	HIGH_LIGHT: argb(255, 70, 120, 50),
+	/** Irrlicht default for EGDC_WINDOW, which Luanti does not override */
+	WINDOW: argb(101, 255, 255, 255),
+	/** Irrlicht default for EGDC_SCROLLBAR */
+	SCROLLBAR: argb(101, 230, 230, 230),
+	WINDOW_SYMBOL: argb(255, 255, 255, 255),
 	EDITABLE: argb(255, 128, 128, 128),
 	FOCUSED_EDITABLE: argb(255, 96, 134, 49),
 } as const;

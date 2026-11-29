@@ -523,3 +523,194 @@ describe('checkboxes', () => {
 		expect(cb4.icon).toBe('64');
 	});
 });
+
+describe('textarea', () => {
+	// Sheet 03a at gs1: form at 322,188, imgsize 53; the pixels below are measured from the engine shot
+	const sheet =
+		'formspec_version[6]size[12,8]textarea[0.5,4;5,2;area;Text area;Line one\nLine two\nLine three\nLine four\nLine five\nLine six]textarea[6.5,4;5,2;;Read-only (no name);This textarea has no name, so it is read-only and wraps its text inside the box.]';
+	const layout = (src = sheet, options = {}) =>
+		layoutFormspec(parseFormspec(src).formspec, screen(1280, 800), options);
+
+	it('wraps like the engine and shows a scrollbar in the engine shot position', () => {
+		const l = layout();
+		const named = l.elements[0];
+		if (named?.kind !== 'textarea') throw new Error('not a textarea');
+		expect(named.rect).toEqual({ x1: 348, y1: 400, x2: 613, y2: 506 });
+		expect(named.editable).toBe(true);
+		expect(named.lines.map((b) => b.text)).toEqual([
+			'Line one',
+			'Line two',
+			'Line three',
+			'Line four',
+			'Line five',
+			'Line six',
+		]);
+		// Text starts 3px in and 1px down from the border, one font line per row
+		expect(named.lines[0].rect.x1).toBe(351);
+		expect(named.lines[0].rect.y1).toBe(401);
+		expect(named.lines[1].rect.y1).toBe(401 + l.font.lineHeight);
+		expect(named.scrollbar?.rect).toEqual({
+			x1: 592,
+			y1: 400,
+			x2: 613,
+			y2: 506,
+		});
+		expect(named.scrollbar?.thumb).toEqual({
+			x1: 592,
+			y1: 421,
+			x2: 613,
+			y2: 480,
+		});
+		expect(named.scrollbar?.max).toBe(6 * l.font.lineHeight - 104);
+		expect(named.labelAbove?.rect.y2).toBe(400);
+	});
+
+	it('breaks a nameless textarea to its width, without box, cursor or scrollbar', () => {
+		const l = layout();
+		const readOnly = l.elements[1];
+		if (readOnly?.kind !== 'textarea') throw new Error('not a textarea');
+		expect(readOnly.editable).toBe(false);
+		expect(readOnly.cursor).toBeNull();
+		expect(readOnly.scrollbar).toBeNull();
+		expect(readOnly.lines.map((b) => b.text)).toEqual([
+			'This textarea has no name, so it',
+			'is read-only and wraps its text',
+			'inside the box.',
+		]);
+		expect(readOnly.lines[0].rect.x1).toBe(readOnly.rect.x1);
+	});
+
+	it('shows the label of a nameless textarea without default text as its text', () => {
+		const l = layout(
+			'formspec_version[6]size[12,8]textarea[0.5,4;5,2;;Only a label;]',
+		);
+		const t = l.elements[0];
+		if (t?.kind !== 'textarea') throw new Error('not a textarea');
+		expect(t.value).toBe('Only a label');
+		expect(t.labelAbove).toBeNull();
+	});
+
+	it('moves the lines and the thumb with the scroll position, within the range', () => {
+		const at = (pos: number) => {
+			const t = layout(sheet, { scroll: new Map([[0, pos]]) }).elements[0];
+			if (t?.kind !== 'textarea') throw new Error('not a textarea');
+			return t;
+		};
+		const top = at(0);
+		const moved = at(5);
+		expect(moved.lines[0].rect.y1).toBe(top.lines[0].rect.y1 - 5);
+		expect(moved.scrollbar?.pos).toBe(5);
+		// Past the end it stops at the last position
+		expect(at(500).scrollbar?.pos).toBe(10);
+		expect(at(500).scrollbar?.thumb?.y2).toBe(485);
+	});
+
+	it('counts as an editbox for the initial focus, and set_focus can name it', () => {
+		const text = (focus: string) =>
+			`formspec_version[6]size[12,8]${focus}button[0,0;2,1;b;B]textarea[0,2;3,1;area;;Hi]textarea[0,4;3,1;;;]`;
+		// The second textarea is the first empty editbox, even without a name
+		expect(layout(text('')).initialFocus).toBe(2);
+		expect(
+			layout(
+				'formspec_version[6]size[12,8]button[0,0;2,1;b;B]textarea[0,2;3,1;area;;Hi]',
+			).initialFocus,
+		).toBe(1);
+		expect(layout(text('set_focus[area]')).initialFocus).toBe(2);
+	});
+
+	it('is found by elementAt and editElementAt', () => {
+		const l = layout();
+		expect(elementAt(l, 400, 450)).toBe(0);
+		expect(elementAt(l, 700, 450)).toBe(1);
+	});
+});
+
+describe('textlist', () => {
+	// Sheet 05 at gs1: the list is 348,214 to 613,373, rows 23 px high
+	const items =
+		'First item,Second item,#ff8800Coloured item,Fourth item,Fifth item,Sixth item,Seventh item,Eighth item,Ninth item,Tenth item,Eleventh item';
+	const layout = (tail: string, options = {}) =>
+		layoutFormspec(
+			parseFormspec(
+				`formspec_version[6]size[12,8]textlist[0.5,0.5;5,3;tl;${items}${tail}]`,
+			).formspec,
+			screen(1280, 800),
+			options,
+		);
+	const list = (tail: string, options = {}) => {
+		const t = layout(tail, options).elements[0];
+		if (t?.kind !== 'textlist') throw new Error('not a textlist');
+		return t;
+	};
+
+	it('lays out rows of font height + 4 with the selection and scrollbar of the engine shot', () => {
+		const t = list(';2;false');
+		expect(t.rect).toEqual({ x1: 348, y1: 214, x2: 613, y2: 373 });
+		expect(t.rowHeight).toBe(23);
+		expect(t.rows.map((r) => r.text.text).slice(0, 3)).toEqual([
+			'First item',
+			'Second item',
+			'#ff8800Coloured item',
+		]);
+		expect(t.rows).toHaveLength(7);
+		expect(t.rows[0].rect).toEqual({ x1: 348, y1: 214, x2: 592, y2: 237 });
+		expect(t.rows.map((r) => r.selected)).toEqual([
+			false,
+			true,
+			false,
+			false,
+			false,
+			false,
+			false,
+		]);
+		// Text starts 6px into the row
+		expect(t.rows[0].text.rect.x1).toBe(354);
+		expect(t.scrollbar?.rect).toEqual({ x1: 592, y1: 214, x2: 613, y2: 373 });
+		expect(t.scrollbar?.max).toBe(11 * 23 - 159);
+		expect(t.clientClip).toEqual({ x1: 349, y1: 215, x2: 592, y2: 372 });
+	});
+
+	it('scrolls a selection near the end into view, and follows an explicit position', () => {
+		const last = list(';11;false');
+		expect(last.scrollbar?.pos).toBe(last.scrollbar?.max);
+		expect(last.rows[last.rows.length - 1].selected).toBe(true);
+		expect(last.rows[last.rows.length - 1].rect.y2).toBeGreaterThanOrEqual(373);
+		// An index past the end selects the last row
+		expect(list(';99;false').rows.some((r) => r.selected)).toBe(true);
+
+		const moved = list(';2;false', { scroll: new Map([[0, 23 * 3]]) });
+		expect(moved.rows[0].text.text).toBe('Fourth item');
+		expect(moved.rows[0].rect.y1).toBe(214);
+		const partway = list(';;false', { scroll: new Map([[0, 10]]) });
+		expect(partway.rows[0].rect.y1).toBe(204);
+	});
+
+	it('has no scrollbar when the rows fit, and no border for transparent lists', () => {
+		const l = layoutFormspec(
+			parseFormspec(
+				'formspec_version[6]size[12,8]textlist[6.5,0.5;5,3;tl2;Transparent,background;1;true]',
+			).formspec,
+			screen(1280, 800),
+		);
+		const t = l.elements[0];
+		if (t?.kind !== 'textlist') throw new Error('not a textlist');
+		expect(t.scrollbar).toBeNull();
+		expect(t.transparent).toBe(true);
+		expect(t.rows[0].rect.x2).toBe(t.rect.x2);
+		expect(t.rows[0].selected).toBe(true);
+	});
+
+	it('shows an escaped ## as one #, and takes the focus after editboxes', () => {
+		const l = layoutFormspec(
+			parseFormspec(
+				'formspec_version[6]size[12,8]textlist[0,0;3,2;tl;##Hash]button[4,0;2,1;b;B]',
+			).formspec,
+			screen(1280, 800),
+		);
+		const t = l.elements[0];
+		if (t?.kind !== 'textlist') throw new Error('not a textlist');
+		expect(t.rows[0].text.text).toBe('#Hash');
+		// Rule 3 (first table) comes before rule 4 (last button)
+		expect(l.initialFocus).toBe(0);
+	});
+});
