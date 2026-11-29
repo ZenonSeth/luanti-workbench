@@ -3,6 +3,8 @@ import { type Color, cssColor } from './color';
 import { type FontMetrics, placeGlyphs } from './font';
 import {
 	type ButtonLayout,
+	type CheckboxLayout,
+	type FieldLayout,
 	intersect,
 	type LabelLayout,
 	type Layout,
@@ -25,11 +27,24 @@ import { textOrigin } from './text';
 /** Family name the page registers Arimo-Regular.ttf under */
 export const FONT_FAMILY = 'Luanti Arimo';
 
+export type CheckboxImages = Partial<
+	Record<
+		'16' | '32' | '64',
+		CanvasImageSource & { width: number; height: number }
+	>
+>;
+
 export interface RenderOptions {
 	/** What the form is drawn over (the 3D world in game) */
 	backdrop: string;
 	/** Per element index; default state when absent */
 	buttonState?: (index: number) => ButtonState;
+	/** Optional checked override per element index (for Preview click-to-toggle) */
+	checkboxChecked?: (index: number) => boolean;
+	/** Loaded checkbox_16/32/64.png images for density > 1.5 */
+	checkboxIcons?: CheckboxImages;
+	/** Focused element index; defaults to layout.initialFocus when undefined */
+	focused?: number | null;
 	/** Active tooltip at pointer position, drawn on top of the form */
 	tooltip?: { spec: TooltipSpec; x: number; y: number } | null;
 }
@@ -72,6 +87,52 @@ function buttonPane(
 		r.y2 -= 1;
 	}
 	fill(ctx, face, r, clip);
+}
+
+/** CGUISkin::drawColored3DSunkenPane (flat = false, fillBackGround = true) */
+function sunkenPane(
+	ctx: CanvasRenderingContext2D,
+	r: Rect,
+	clip: Rect,
+	bgcolor: Color,
+) {
+	fill(ctx, bgcolor, r, clip);
+	fill(
+		ctx,
+		SKIN.SHADOW_3D,
+		{ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y1 + 1 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.DARK_SHADOW_3D,
+		{ x1: r.x1 + 1, y1: r.y1 + 1, x2: r.x2 - 1, y2: r.y1 + 2 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.SHADOW_3D,
+		{ x1: r.x1, y1: r.y1 + 1, x2: r.x1 + 1, y2: r.y2 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.DARK_SHADOW_3D,
+		{ x1: r.x1 + 1, y1: r.y1 + 2, x2: r.x1 + 2, y2: r.y2 - 1 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.HIGH_LIGHT_3D,
+		{ x1: r.x2 - 1, y1: r.y1 + 1, x2: r.x2, y2: r.y2 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.HIGH_LIGHT_3D,
+		{ x1: r.x1 + 1, y1: r.y2 - 1, x2: r.x2 - 1, y2: r.y2 },
+		clip,
+	);
 }
 
 /** StaticText::draw, then CGUITTFont::draw with the 1px shadow */
@@ -165,6 +226,115 @@ function drawLabel(
 	for (const block of l.blocks) drawTextBlock(ctx, font, block, LABEL_TEXT);
 }
 
+function drawField(
+	ctx: CanvasRenderingContext2D,
+	font: FontMetrics,
+	f: FieldLayout,
+	focused: boolean,
+) {
+	if (!f.editable) {
+		drawTextBlock(ctx, font, f.text, LABEL_TEXT);
+		return;
+	}
+	sunkenPane(
+		ctx,
+		f.rect,
+		f.clip,
+		focused ? SKIN.FOCUSED_EDITABLE : SKIN.EDITABLE,
+	);
+	drawTextBlock(ctx, font, f.text, SKIN.BUTTON_TEXT);
+	if (focused) {
+		drawTextBlock(
+			ctx,
+			font,
+			{
+				rect: {
+					x1: f.cursorX,
+					y1: f.text.rect.y1,
+					x2: f.text.rect.x2,
+					y2: f.text.rect.y2,
+				},
+				clip: f.text.clip,
+				text: '_',
+				halign: 'start',
+				valign: 'font-center',
+			},
+			SKIN.BUTTON_TEXT,
+		);
+	}
+	if (f.labelAbove) drawTextBlock(ctx, font, f.labelAbove, LABEL_TEXT);
+}
+
+/** Sprite 233 of Irrlicht's BuiltInFont.h (EGDI_CHECK_BOX_CHECKED) */
+const BUILTIN_CHECK_ROWS = [
+	'......#',
+	'.....##',
+	'#...###',
+	'##.###.',
+	'#####..',
+	'.###...',
+	'..#....',
+];
+
+function drawBuiltinCheck(
+	ctx: CanvasRenderingContext2D,
+	cx: number,
+	cy: number,
+	clip: Rect,
+) {
+	for (let dy = 0; dy < BUILTIN_CHECK_ROWS.length; dy++) {
+		const row = BUILTIN_CHECK_ROWS[dy];
+		for (let dx = 0; dx < row.length; dx++) {
+			if (row[dx] !== '#') continue;
+			const x = cx - 3 + dx;
+			const y = cy - 3 + dy;
+			fill(ctx, SKIN.BUTTON_TEXT, { x1: x, y1: y, x2: x + 1, y2: y + 1 }, clip);
+		}
+	}
+}
+
+function drawCheckbox(
+	ctx: CanvasRenderingContext2D,
+	font: FontMetrics,
+	cb: CheckboxLayout,
+	pressed: boolean,
+	checked: boolean,
+	icons?: CheckboxImages,
+) {
+	sunkenPane(
+		ctx,
+		cb.boxRect,
+		cb.clip,
+		pressed ? SKIN.FOCUSED_EDITABLE : SKIN.EDITABLE,
+	);
+	if (checked && cb.clip.x2 > cb.clip.x1 && cb.clip.y2 > cb.clip.y1) {
+		const cx = Math.trunc((cb.boxRect.x1 + cb.boxRect.x2) / 2);
+		const cy = Math.trunc((cb.boxRect.y1 + cb.boxRect.y2) / 2);
+		const img = cb.icon === 'builtin' ? undefined : icons?.[cb.icon];
+		if (img && img.width > 0) {
+			ctx.save();
+			ctx.beginPath();
+			ctx.rect(
+				cb.clip.x1,
+				cb.clip.y1,
+				cb.clip.x2 - cb.clip.x1,
+				cb.clip.y2 - cb.clip.y1,
+			);
+			ctx.clip();
+			ctx.imageSmoothingEnabled = false;
+			ctx.drawImage(
+				img,
+				cx - Math.trunc(img.width / 2),
+				cy - Math.trunc(img.height / 2),
+			);
+			ctx.restore();
+		} else {
+			drawBuiltinCheck(ctx, cx, cy, cb.clip);
+		}
+	}
+	if (cb.label) drawTextBlock(ctx, font, cb.label, SKIN.BUTTON_TEXT);
+}
+
 /** StaticText::draw for m_tooltip_element: background, flat sunken border, centered text */
 function drawTooltip(
 	ctx: CanvasRenderingContext2D,
@@ -234,11 +404,25 @@ export function renderFormspec(
 	if (layout.fullscreenBg) fill(ctx, layout.fullscreenBg, screen);
 	if (layout.formBg) fill(ctx, layout.formBg, layout.form, screen);
 
+	const focused =
+		options.focused === undefined ? layout.initialFocus : options.focused;
 	for (const i of layout.drawOrder) {
 		const el = layout.elements[i];
 		if (el?.kind === 'button')
 			drawButton(ctx, layout.font, el, options.buttonState?.(i) ?? 'default');
 		else if (el?.kind === 'label') drawLabel(ctx, layout.font, el);
+		else if (el?.kind === 'box') fill(ctx, el.color, el.rect, el.clip);
+		else if (el?.kind === 'field')
+			drawField(ctx, layout.font, el, i === focused);
+		else if (el?.kind === 'checkbox')
+			drawCheckbox(
+				ctx,
+				layout.font,
+				el,
+				options.buttonState?.(i) === 'pressed',
+				options.checkboxChecked?.(i) ?? Boolean(el.element.selected),
+				options.checkboxIcons,
+			);
 	}
 	if (options.tooltip) {
 		drawTooltip(

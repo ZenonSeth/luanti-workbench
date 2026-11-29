@@ -111,16 +111,18 @@ const SAMPLE = [
 			<p class="text-base-content/75">
 				<code>size</code>, <code>position</code>, <code>anchor</code>, <code>padding</code>, <code>bgcolor</code>,
 				<code>button</code>, <code>button_exit</code>, <code>button_url</code>, <code>button_url_exit</code>,
-				<code>button_key</code>, <code>label</code> and <code>tooltip</code>. Other elements are listed under the source
-				as not shown yet. Before formspec_version 3 the engine draws all labels after the other elements.
+				<code>button_key</code>, <code>label</code>, <code>vertlabel</code>, <code>box</code>, <code>field</code>,
+				<code>pwdfield</code>, <code>checkbox</code>, <code>set_focus</code> and <code>tooltip</code>. Other elements
+				are listed under the source as not shown yet. Before formspec_version 3 the engine draws boxes behind buttons
+				and labels after everything else.
 			</p>
 		</div>
 		<div>
-			<h3 class="mb-1 text-sm font-semibold">Buttons</h3>
+			<h3 class="mb-1 text-sm font-semibold">Interactive preview</h3>
 			<p class="text-base-content/75">
-				Buttons react to the mouse on the preview as in game: they light up while hovered and darken while
-				pressed. Where buttons overlap, the topmost one takes the pointer. Labels never do, as in the engine, so a
-				button stays hoverable under a label drawn over it. This is how the preview behaves with Edit turned off.
+				With Edit turned off, elements react to the mouse as in game: buttons light up while hovered and darken while
+				pressed, clicking a field moves focus to it, and clicking a checkbox toggles it. Labels and vertlabels let the
+				pointer pass through, as in the engine.
 			</p>
 		</div>
 		<div>
@@ -129,6 +131,14 @@ const SAMPLE = [
 				With Edit on, click an element to select it (its text is marked in the source), drag it to move it, or drag the
 				chevron handles on a sized element to resize it. Labels are grabbed by their text, area labels by their area.
 				Positions and sizes snap to 0.1 units, or 0.01 with Alt held, and Ctrl+Z in the source undoes a whole drag.
+			</p>
+		</div>
+		<div>
+			<h3 class="mb-1 text-sm font-semibold">Credits</h3>
+			<p class="text-base-content/75">
+				Arimo font: Copyright 2018 The Noto Project Authors (SIL Open Font License 1.1). Checkbox textures
+				(<code>checkbox_16/32/64.png</code>): Copyright Perttu Ahola and Luanti contributors (CC BY-SA 3.0). Built-in
+				checkmark sprite: Irrlicht Engine, Copyright Nikolaus Gebhardt (zlib license).
 			</p>
 		</div>
 	</div>
@@ -486,7 +496,7 @@ const SAMPLE = [
 								<input name="lblY" type="number" step="any" class="input input-sm" />
 							</label>
 						</div>
-						<div class="grid grid-cols-2 gap-2">
+						<div id="props-lbl-area" class="grid grid-cols-2 gap-2">
 							<label class="flex flex-col gap-1">
 								<span class="label text-xs">Area W</span>
 								<input name="lblW" type="number" min="0" step="any" placeholder="none" class="input input-sm" />
@@ -499,6 +509,123 @@ const SAMPLE = [
 						<label class="flex flex-col gap-1">
 							<span class="label text-xs">Text</span>
 							<textarea name="lblText" rows="3" class="textarea textarea-sm w-full"></textarea>
+						</label>
+					</div>
+
+					<div id="props-box" class="hidden flex-col gap-2">
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">X</span>
+								<input name="boxX" type="number" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Y</span>
+								<input name="boxY" type="number" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">W</span>
+								<input name="boxW" type="number" min="0" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">H</span>
+								<input name="boxH" type="number" min="0" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Colour</span>
+							<input
+								name="boxColor"
+								type="text"
+								spellcheck="false"
+								placeholder="#ffffff8c"
+								class="input input-sm font-mono"
+							/>
+						</label>
+					</div>
+
+					<div id="props-field" class="hidden flex-col gap-2">
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Type</span>
+							<select name="fldType" class="select select-sm font-mono">
+								<option value="field">field</option>
+								<option value="pwdfield">pwdfield</option>
+							</select>
+						</label>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">X</span>
+								<input name="fldX" type="number" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Y</span>
+								<input name="fldY" type="number" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">W</span>
+								<input name="fldW" type="number" min="0" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">H</span>
+								<input name="fldH" type="number" min="0" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Name</span>
+							<input name="fldName" type="text" spellcheck="false" class="input input-sm font-mono" />
+							<span id="props-fld-name-conflict" class="text-warning hidden text-xs">
+								Another element also uses this name.
+							</span>
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Label</span>
+							<input name="fldLabel" type="text" class="input input-sm" />
+						</label>
+						<label id="props-fld-default" class="flex flex-col gap-1">
+							<span class="label text-xs">Default</span>
+							<input name="fldDefault" type="text" class="input input-sm" />
+						</label>
+					</div>
+
+					<div id="props-checkbox" class="hidden flex-col gap-2">
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">X</span>
+								<input name="cbX" type="number" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Y</span>
+								<input name="cbY" type="number" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Name</span>
+							<input name="cbName" type="text" spellcheck="false" class="input input-sm font-mono" />
+							<span id="props-cb-name-conflict" class="text-warning hidden text-xs">
+								Another element also uses this name.
+							</span>
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Label</span>
+							<input name="cbLabel" type="text" class="input input-sm" />
+						</label>
+						<label class="label mt-1 cursor-pointer gap-2 text-xs">
+							<input name="cbSelected" type="checkbox" class="checkbox checkbox-xs" />
+							Checked
+						</label>
+					</div>
+
+					<div id="props-set-focus" class="hidden flex-col gap-2">
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Target element name</span>
+							<input name="sfName" type="text" spellcheck="false" class="input input-sm font-mono" />
+						</label>
+						<label class="label mt-1 cursor-pointer gap-2 text-xs">
+							<input name="sfForce" type="checkbox" class="checkbox checkbox-xs" />
+							Force focus on formspec update
 						</label>
 					</div>
 
@@ -673,6 +800,7 @@ const SAMPLE = [
 		duplicateNames,
 		ELEMENT_DEFAULTS,
 		elementEdit,
+		elementName,
 		elementRange,
 		geomRange,
 		headerEdit,
@@ -685,6 +813,7 @@ const SAMPLE = [
 		type SourceEdit,
 		snap,
 		type TooltipAssociations,
+		unnamedSizedBox,
 	} from './lib/edit';
 	import {
 		type AlignedSide,
@@ -714,10 +843,13 @@ const SAMPLE = [
 		parseFormspec,
 		type TooltipElement,
 	} from './lib/parse';
-	import { FONT_FAMILY, renderFormspec } from './lib/render';
+	import { type CheckboxImages, FONT_FAMILY, renderFormspec } from './lib/render';
 	import { formatNumber, serializeElement, serializeHeaderElement } from './lib/serialize';
 	import { diagnosticSeverity, diagnosticSummary, validateFormspec } from './lib/validate';
 	import arimoUrl from './assets/Arimo-Regular.ttf?url';
+	import checkbox16Url from './assets/checkbox_16.png?url';
+	import checkbox32Url from './assets/checkbox_32.png?url';
+	import checkbox64Url from './assets/checkbox_64.png?url';
 
 	const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 	const source = $<HTMLTextAreaElement>('#source');
@@ -744,6 +876,14 @@ const SAMPLE = [
 	const propsBtnNameConflict = $('#props-btn-name-conflict');
 	const propsBtnUrl = $('#props-btn-url');
 	const propsLabel = $('#props-label');
+	const propsLblArea = $('#props-lbl-area');
+	const propsBox = $('#props-box');
+	const propsField = $('#props-field');
+	const propsFldNameConflict = $('#props-fld-name-conflict');
+	const propsFldDefault = $('#props-fld-default');
+	const propsCheckbox = $('#props-checkbox');
+	const propsCbNameConflict = $('#props-cb-name-conflict');
+	const propsSetFocus = $('#props-set-focus');
 	const propsTooltip = $('#props-tooltip');
 	const propsTtArea = $('#props-tt-area');
 	const propsTtName = $('#props-tt-name');
@@ -888,6 +1028,9 @@ const SAMPLE = [
 	/** Element indices under the pointer and holding the press, as the GUI environment tracks them */
 	let hovered: number | null = null;
 	let pressed: number | null = null;
+	let previewFocus: number | null | undefined = undefined;
+	const checkboxOverrides = new Map<number, boolean>();
+	const checkboxIcons: CheckboxImages = {};
 	/** Pointer position in canvas px for preview-mode tooltips */
 	let pointer: { x: number; y: number } | null = null;
 	let tooltipShown = false;
@@ -913,7 +1056,13 @@ const SAMPLE = [
 
 	function hasSize(el: FormspecElement | undefined): el is FormspecElement & BoxGeom {
 		if (!el) return false;
-		if (isButtonElement(el)) return true;
+		if (
+			isButtonElement(el) ||
+			el.type === 'box' ||
+			el.type === 'field' ||
+			el.type === 'pwdfield'
+		)
+			return true;
 		if (el.type === 'tooltip' && el.mode === 'area') return true;
 		if (el.type === 'label') return el.w !== undefined && el.h !== undefined && (el.w !== 0 || el.h !== 0);
 		return false;
@@ -1051,6 +1200,16 @@ const SAMPLE = [
 			backdrop: field('backdrop').value,
 			buttonState: (i) =>
 				editing ? 'default' : i === pressed ? 'pressed' : i === hovered ? 'hovered' : 'default',
+			checkboxChecked: editing
+				? undefined
+				: (i) => {
+						const ov = checkboxOverrides.get(i);
+						if (ov !== undefined) return ov;
+						const el = layout.elements[i];
+						return el?.kind === 'checkbox' ? Boolean(el.element.selected) : false;
+					},
+			checkboxIcons,
+			focused: editing ? layout.initialFocus : previewFocus === undefined ? layout.initialFocus : previewFocus,
 			tooltip: activeTooltip && pointer ? { spec: activeTooltip, x: pointer.x, y: pointer.y } : null,
 		});
 		if (!editing) return;
@@ -1254,7 +1413,19 @@ const SAMPLE = [
 			case 'button_key':
 				return el.label && el.name ? `${el.label} (${el.name})` : el.label || el.name || '(empty)';
 			case 'label':
+			case 'vertlabel':
 				return el.text.replace(/\s+/g, ' ') || '(empty)';
+			case 'box':
+				return el.color || '(transparent)';
+			case 'field':
+				return el.label && el.name
+					? `${el.label} (${el.name})`
+					: el.label || el.name || el.default || '(empty)';
+			case 'pwdfield':
+			case 'checkbox':
+				return el.label && el.name ? `${el.label} (${el.name})` : el.label || el.name || '(empty)';
+			case 'set_focus':
+				return el.force ? `${el.name} (force)` : el.name || '(empty)';
 			case 'tooltip': {
 				const text = el.text.replace(/\s+/g, ' ');
 				if (el.mode === 'name') return text ? `${el.name}: ${text}` : el.name || '(empty)';
@@ -1348,9 +1519,8 @@ const SAMPLE = [
 
 	function supportsAssociatedTooltip(el: FormspecElement | undefined): boolean {
 		if (!el) return false;
-		if (isButtonElement(el)) return Boolean(el.name);
-		if (el.type === 'label') return el.w !== undefined && el.h !== undefined && (el.w !== 0 || el.h !== 0);
-		return false;
+		if (elementName(el)) return true;
+		return unnamedSizedBox(el) !== null;
 	}
 
 	function syncPropsFields() {
@@ -1358,16 +1528,28 @@ const SAMPLE = [
 		const showEmpty = !el || el.type === 'bgcolor';
 		const showRaw = el?.type === 'raw';
 		const showButton = isButtonElement(el);
-		const showLabel = el?.type === 'label';
+		const showLabel = el?.type === 'label' || el?.type === 'vertlabel';
+		const showBox = el?.type === 'box';
+		const showField = el?.type === 'field' || el?.type === 'pwdfield';
+		const showCheckbox = el?.type === 'checkbox';
+		const showSetFocus = el?.type === 'set_focus';
 		const showTooltip = el?.type === 'tooltip';
 		const showElTooltip = supportsAssociatedTooltip(el);
-		const showElTooltipNote = el?.type === 'label' && !showElTooltip;
+		const showElTooltipNote = showLabel && !showElTooltip;
 		propsEmpty.classList.toggle('hidden', !showEmpty);
 		propsRaw.classList.toggle('hidden', !showRaw);
 		propsButton.classList.toggle('hidden', !showButton);
 		propsButton.classList.toggle('flex', showButton);
 		propsLabel.classList.toggle('hidden', !showLabel);
 		propsLabel.classList.toggle('flex', showLabel);
+		propsBox.classList.toggle('hidden', !showBox);
+		propsBox.classList.toggle('flex', showBox);
+		propsField.classList.toggle('hidden', !showField);
+		propsField.classList.toggle('flex', showField);
+		propsCheckbox.classList.toggle('hidden', !showCheckbox);
+		propsCheckbox.classList.toggle('flex', showCheckbox);
+		propsSetFocus.classList.toggle('hidden', !showSetFocus);
+		propsSetFocus.classList.toggle('flex', showSetFocus);
 		propsTooltip.classList.toggle('hidden', !showTooltip);
 		propsTooltip.classList.toggle('flex', showTooltip);
 		propsElTooltip.classList.toggle('hidden', !showElTooltip);
@@ -1388,12 +1570,44 @@ const SAMPLE = [
 			propsBtnUrl.classList.toggle('hidden', !hasUrl);
 			propsBtnUrl.classList.toggle('flex', hasUrl);
 			propField('btnUrl').value = el.url ?? '';
-		} else if (el?.type === 'label') {
+		} else if (el?.type === 'label' || el?.type === 'vertlabel') {
+			const isPointVert = el.type === 'vertlabel';
+			propsLblArea.classList.toggle('hidden', isPointVert);
+			propsLblArea.classList.toggle('grid', !isPointVert);
 			propField('lblX').value = formatNumber(el.x);
 			propField('lblY').value = formatNumber(el.y);
-			propField('lblW').value = el.w === undefined ? '' : formatNumber(el.w);
-			propField('lblH').value = el.h === undefined ? '' : formatNumber(el.h);
+			propField('lblW').value = el.type === 'label' && el.w !== undefined ? formatNumber(el.w) : '';
+			propField('lblH').value = el.type === 'label' && el.h !== undefined ? formatNumber(el.h) : '';
 			propField('lblText').value = el.text;
+		} else if (el?.type === 'box') {
+			propField('boxX').value = formatNumber(el.x);
+			propField('boxY').value = formatNumber(el.y);
+			propField('boxW').value = formatNumber(el.w);
+			propField('boxH').value = formatNumber(el.h);
+			propField('boxColor').value = el.color;
+		} else if (el?.type === 'field' || el?.type === 'pwdfield') {
+			const isPwd = el.type === 'pwdfield';
+			propField('fldType').value = el.type;
+			propField('fldX').value = formatNumber(el.x);
+			propField('fldY').value = formatNumber(el.y);
+			propField('fldW').value = formatNumber(el.w);
+			propField('fldH').value = formatNumber(el.h);
+			propField('fldName').value = el.name;
+			propsFldNameConflict.classList.toggle('hidden', !el.name || !dupNames.has(el.name));
+			propField('fldLabel').value = el.label;
+			propsFldDefault.classList.toggle('hidden', isPwd);
+			propsFldDefault.classList.toggle('flex', !isPwd);
+			propField('fldDefault').value = el.type === 'field' ? el.default : '';
+		} else if (el?.type === 'checkbox') {
+			propField('cbX').value = formatNumber(el.x);
+			propField('cbY').value = formatNumber(el.y);
+			propField('cbName').value = el.name;
+			propsCbNameConflict.classList.toggle('hidden', !el.name || !dupNames.has(el.name));
+			propField('cbLabel').value = el.label;
+			(propField('cbSelected') as HTMLInputElement).checked = Boolean(el.selected);
+		} else if (el?.type === 'set_focus') {
+			propField('sfName').value = el.name;
+			(propField('sfForce') as HTMLInputElement).checked = Boolean(el.force && el.force !== 'false');
 		} else if (el?.type === 'tooltip') {
 			const isArea = el.mode === 'area';
 			propsTtArea.classList.toggle('hidden', !isArea);
@@ -1477,18 +1691,90 @@ const SAMPLE = [
 				? { type, x, y, w, h, name, label, url }
 				: { type, x, y, w, h, name, label };
 		}
-		if (el.type === 'label') {
+		if (el.type === 'label' || el.type === 'vertlabel') {
 			const x = propNumber('lblX');
 			const y = propNumber('lblY');
-			const w = propNumber('lblW');
-			const h = propNumber('lblH');
 			const text = propField('lblText').value;
 			if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y))
 				return undefined;
+			if (el.type === 'vertlabel') return { type: 'vertlabel', x, y, text };
+			const w = propNumber('lblW');
+			const h = propNumber('lblH');
 			if (w === undefined && h === undefined) return { type: 'label', x, y, text };
 			if (w !== undefined && h !== undefined && w >= 0 && h >= 0)
 				return { type: 'label', x, y, w, h, text };
 			return undefined;
+		}
+		if (el.type === 'box') {
+			const x = propNumber('boxX');
+			const y = propNumber('boxY');
+			const w = propNumber('boxW');
+			const h = propNumber('boxH');
+			const color = propField('boxColor').value.trim();
+			if (
+				x === undefined ||
+				y === undefined ||
+				w === undefined ||
+				h === undefined ||
+				!Number.isFinite(x) ||
+				!Number.isFinite(y) ||
+				!(w >= 0) ||
+				!(h >= 0) ||
+				/[[\];]/.test(color)
+			)
+				return undefined;
+			return { type: 'box', x, y, w, h, color };
+		}
+		if (el.type === 'field' || el.type === 'pwdfield') {
+			const isPwd = propField('fldType').value === 'pwdfield';
+			const x = propNumber('fldX');
+			const y = propNumber('fldY');
+			const w = propNumber('fldW');
+			const h = propNumber('fldH');
+			const name = propField('fldName').value;
+			const label = propField('fldLabel').value;
+			const def = propField('fldDefault').value;
+			if (
+				x === undefined ||
+				y === undefined ||
+				w === undefined ||
+				h === undefined ||
+				!Number.isFinite(x) ||
+				!Number.isFinite(y) ||
+				!(w >= 0) ||
+				!(h >= 0) ||
+				/[[\];]/.test(name)
+			)
+				return undefined;
+			return isPwd
+				? { type: 'pwdfield', x, y, w, h, name, label }
+				: { type: 'field', x, y, w, h, name, label, default: def };
+		}
+		if (el.type === 'checkbox') {
+			const x = propNumber('cbX');
+			const y = propNumber('cbY');
+			const name = propField('cbName').value;
+			const label = propField('cbLabel').value;
+			const checked = (propField('cbSelected') as HTMLInputElement).checked;
+			if (
+				x === undefined ||
+				y === undefined ||
+				!Number.isFinite(x) ||
+				!Number.isFinite(y) ||
+				/[[\];]/.test(name)
+			)
+				return undefined;
+			const selected = el.selected === undefined && !checked ? undefined : checked;
+			return selected === undefined
+				? { type: 'checkbox', x, y, name, label }
+				: { type: 'checkbox', x, y, name, label, selected };
+		}
+		if (el.type === 'set_focus') {
+			const name = propField('sfName').value;
+			const force = (propField('sfForce') as HTMLInputElement).checked;
+			if (/[[\];]/.test(name)) return undefined;
+			if (force) return { type: 'set_focus', name, force: 'true' };
+			return el.force === 'false' ? { type: 'set_focus', name, force: 'false' } : { type: 'set_focus', name };
 		}
 		if (el.type === 'tooltip') {
 			const text = propField('ttText').value;
@@ -1541,16 +1827,18 @@ const SAMPLE = [
 				} else {
 					const colors = tooltipColors(propField('elTtBg').value, propField('elTtColor').value);
 					if (colors) {
-						const nextTt: TooltipElement | null = isButtonElement(next)
-							? { type: 'tooltip', mode: 'name', name: next.name, text: ttText, ...colors }
-							: next.type === 'label' && next.w !== undefined && next.h !== undefined
+						const nextName = elementName(next);
+						const nextBox = unnamedSizedBox(next);
+						const nextTt: TooltipElement | null = nextName
+							? { type: 'tooltip', mode: 'name', name: nextName, text: ttText, ...colors }
+							: nextBox
 									? {
 											type: 'tooltip',
 											mode: 'area',
-											x: next.x,
-											y: next.y,
-											w: next.w,
-											h: next.h,
+											x: nextBox.x,
+											y: nextBox.y,
+											w: nextBox.w,
+											h: nextBox.h,
 											text: ttText,
 											...colors,
 										}
@@ -1587,7 +1875,11 @@ const SAMPLE = [
 		};
 	}
 
-	const isButton = (i: number | null) => i !== null && layout.elements[i]?.kind === 'button';
+	const isPressable = (i: number | null) => {
+		if (i === null) return false;
+		const k = layout.elements[i]?.kind;
+		return k === 'button' || k === 'checkbox';
+	};
 
 	// Undo needs the source focused for the edit; for touch that would open the keyboard
 	const canFocusSource = (e: PointerEvent) => e.pointerType !== 'touch';
@@ -1765,17 +2057,44 @@ const SAMPLE = [
 		if (editMode.checked) return editDown(e);
 		const p = canvasPoint(e);
 		const i = elementAt(layout, p.x, p.y);
-		if (isButton(i)) canvas.setPointerCapture(e.pointerId);
-		setPreviewPointer(i, isButton(i) ? i : null, p);
+		const el = i === null ? null : layout.elements[i];
+		const pressable = isPressable(i);
+		if (pressable) canvas.setPointerCapture(e.pointerId);
+		let focusChanged = false;
+		if (
+			el?.kind === 'button' ||
+			el?.kind === 'checkbox' ||
+			(el?.kind === 'field' && el.editable)
+		) {
+			const curFocus = previewFocus === undefined ? layout.initialFocus : previewFocus;
+			if (curFocus !== i) {
+				previewFocus = i;
+				focusChanged = true;
+			}
+		}
+		setPreviewPointer(i, pressable ? i : null, p);
+		if (focusChanged) draw();
 	});
 	const release = (e: PointerEvent) => {
 		if (editMode.checked) return editUp(e, e.type === 'pointercancel');
+		const wasPressed = pressed;
+		const p = canvasPoint(e);
+		const hit = e.type !== 'pointercancel' ? elementAt(layout, p.x, p.y) : null;
+		let toggled = false;
+		if (wasPressed !== null && hit === wasPressed) {
+			const el = layout.elements[wasPressed];
+			if (el?.kind === 'checkbox') {
+				const cur = checkboxOverrides.get(wasPressed) ?? Boolean(el.element.selected);
+				checkboxOverrides.set(wasPressed, !cur);
+				toggled = true;
+			}
+		}
 		if (e.pointerType === 'mouse') {
-			const p = canvasPoint(e);
 			setPreviewPointer(elementAt(layout, p.x, p.y), null, p);
 		} else {
 			setPreviewPointer(null, null, null);
 		}
+		if (toggled) draw();
 	};
 	canvas.addEventListener('pointerup', release);
 	canvas.addEventListener('pointercancel', release);
@@ -1786,6 +2105,8 @@ const SAMPLE = [
 		canvas.style.cursor = '';
 		hovered = null;
 		pressed = null;
+		previewFocus = undefined;
+		checkboxOverrides.clear();
 		pointer = null;
 		tooltipShown = false;
 		editHovered = null;
@@ -1827,6 +2148,8 @@ const SAMPLE = [
 		selected = i === -1 ? null : i;
 		hovered = null;
 		pressed = null;
+		previewFocus = undefined;
+		checkboxOverrides.clear();
 		editHovered = null;
 		hoveredHandle = null;
 		drag = null;
@@ -1884,6 +2207,19 @@ const SAMPLE = [
 	};
 	actualSize.addEventListener('change', refit);
 	new ResizeObserver(refit).observe(preview);
+
+	for (const [key, url] of [
+		['16', checkbox16Url],
+		['32', checkbox32Url],
+		['64', checkbox64Url],
+	] as const) {
+		const img = new Image();
+		img.onload = () => {
+			checkboxIcons[key] = img;
+			draw();
+		};
+		img.src = url;
+	}
 
 	const fontFace = new FontFace(FONT_FAMILY, `url(${arimoUrl})`);
 	document.fonts.add(fontFace);

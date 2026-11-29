@@ -51,4 +51,11 @@ describe('textOrigin', () => {
 			y: 54,
 		});
 	});
+
+	it('matches CGUITTFont vcenter truncation on even-height rects with odd lineHeight', () => {
+		// height 20, dim.height 19: StaticText gives 257+10-9=258, CGUITTFont gives 257+(20-19)/2=257
+		const r = { x1: 300, y1: 257, x2: 400, y2: 277 };
+		expect(textOrigin(font, 'Checked', r, 'start', 'center').y).toBe(258);
+		expect(textOrigin(font, 'Checked', r, 'start', 'font-center').y).toBe(257);
+	});
 });

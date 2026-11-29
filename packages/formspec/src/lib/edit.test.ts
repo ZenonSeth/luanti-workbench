@@ -298,24 +298,30 @@ describe('duplicateNames', () => {
 });
 
 describe('associatedTooltips and mergeEdits', () => {
-	it('links name tooltips to buttons, area tooltips to area labels, and leaves orphans/standalone visible', () => {
+	it('links name tooltips to named elements, area tooltips to sized unnamed elements, and leaves orphans visible', () => {
 		const src = [
 			'formspec_version[6]',
 			'size[10,8]',
 			'button[0.5,0.5;2,1;b1;One]',
 			'label[0.5,2;3,1;Area label]',
 			'label[0.5,4;Point label]',
+			'box[4,2;2,2;#fff4]',
+			'checkbox[4,5;cb1;Check;true]',
 			'tooltip[b1;Button tip]',
+			'tooltip[cb1;Checkbox tip]',
 			'tooltip[0.5,2;3,1;Label tip]',
+			'tooltip[4,2;2,2;Box tip]',
 			'tooltip[0.5,0.5;2,1;Standalone over button]',
 			'tooltip[missing;Orphan tip]',
 		].join('\n');
 		const { formspec } = parseFormspec(src);
 		const assoc = associatedTooltips(formspec.elements);
-		expect(assoc.byOwner.get(0)).toBe(3); // b1 -> tooltip[b1;...]
-		expect(assoc.byOwner.get(1)).toBe(4); // area label -> tooltip[0.5,2;3,1;...]
-		expect(assoc.byOwner.has(2)).toBe(false); // point label
-		expect([...assoc.hidden].sort()).toEqual([3, 4]);
+		expect(assoc.byOwner.get(0)).toBe(5);
+		expect(assoc.byOwner.get(1)).toBe(7);
+		expect(assoc.byOwner.has(2)).toBe(false);
+		expect(assoc.byOwner.get(3)).toBe(8);
+		expect(assoc.byOwner.get(4)).toBe(6);
+		expect([...assoc.hidden].sort((a, b) => a - b)).toEqual([5, 6, 7, 8]);
 	});
 
 	it('merges non-overlapping edits into one enclosing SourceEdit', () => {

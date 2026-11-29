@@ -11,15 +11,21 @@ import {
 } from './font';
 import {
 	type AreaTooltip,
+	type BoxElement,
 	type ButtonElement,
+	type CheckboxElement,
 	type Element,
+	type FieldElement,
 	type Formspec,
 	isButtonElement,
 	type LabelElement,
+	type PwdfieldElement,
+	type VertlabelElement,
 } from './parse';
 import {
 	DEFAULT_FONT_SIZE,
 	FORM_BGCOLOR,
+	TEXT_DISTANCE_X,
 	TOOLTIP_BGCOLOR,
 	TOOLTIP_TEXT,
 } from './skin';
@@ -64,10 +70,42 @@ export interface TextBlock {
 
 export interface LabelLayout {
 	kind: 'label';
-	element: LabelElement;
+	element: LabelElement | VertlabelElement;
 	/** Bounds of all blocks, for hit testing */
 	rect: Rect;
 	blocks: TextBlock[];
+}
+
+export interface BoxLayout {
+	kind: 'box';
+	element: BoxElement;
+	rect: Rect;
+	clip: Rect;
+	color: Color;
+}
+
+export interface FieldLayout {
+	kind: 'field';
+	element: FieldElement | PwdfieldElement;
+	rect: Rect;
+	clip: Rect;
+	/** False for unnamed field[], which renders label inside rect without a box */
+	editable: boolean;
+	text: TextBlock;
+	cursorX: number;
+	labelAbove: TextBlock | null;
+}
+
+export type CheckboxIconKind = 'builtin' | '16' | '32' | '64';
+
+export interface CheckboxLayout {
+	kind: 'checkbox';
+	element: CheckboxElement;
+	rect: Rect;
+	clip: Rect;
+	boxRect: Rect;
+	icon: CheckboxIconKind;
+	label: TextBlock | null;
 }
 
 export interface TooltipSpec {
@@ -85,7 +123,13 @@ export interface AreaTooltipLayout {
 	fontcolor: Color;
 }
 
-export type ElementLayout = ButtonLayout | LabelLayout | AreaTooltipLayout;
+export type ElementLayout =
+	| ButtonLayout
+	| LabelLayout
+	| BoxLayout
+	| FieldLayout
+	| CheckboxLayout
+	| AreaTooltipLayout;
 
 export interface Layout {
 	screen: Screen;
@@ -96,6 +140,8 @@ export interface Layout {
 	form: Rect;
 	formBg: Color | null;
 	fullscreenBg: Color | null;
+	/** Focused element index from set_focus[] or setInitialFocus() */
+	initialFocus: number | null;
 	/** Last tooltip[name;...] per element name */
 	nameTooltips: Record<string, TooltipSpec>;
 	/** Parallel to formspec.elements; null for elements that are not drawn */
@@ -276,9 +322,269 @@ function layoutLabel(
 	return { kind: 'label', element: el, rect, blocks };
 }
 
+function layoutVertlabel(
+	el: VertlabelElement,
+	imgsize: number,
+	font: FontMetrics,
+	form: Rect,
+	clip: Rect,
+): LabelLayout {
+	const vlabel = Array.from(el.text, (ch) => `${ch}\n`).join('');
+	const dim = textDimension(font, vlabel);
+	const x =
+		form.x1 + Math.trunc(f(f(el.x) * imgsize)) - Math.trunc(imgsize / 2);
+	const y = form.y1 + Math.trunc(f(f(el.y) * imgsize));
+	const rect = { x1: x, y1: y, x2: x + imgsize, y2: y + dim.height };
+	const blocks: TextBlock[] = [
+		{
+			rect,
+			clip: intersect(rect, clip),
+			text: vlabel,
+			halign: 'center',
+			valign: 'center',
+		},
+	];
+	return { kind: 'label', element: el, rect, blocks };
+}
+
+function layoutBox(
+	el: BoxElement,
+	imgsize: number,
+	form: Rect,
+	clip: Rect,
+): BoxLayout {
+	const x = Math.trunc(f(f(el.x) * imgsize));
+	const y = Math.trunc(f(f(el.y) * imgsize));
+	const w = Math.trunc(f(f(el.w) * imgsize));
+	const h = Math.trunc(f(f(el.h) * imgsize));
+	const rect = {
+		x1: form.x1 + x,
+		y1: form.y1 + y,
+		x2: form.x1 + x + w,
+		y2: form.y1 + y + h,
+	};
+	const color = (el.color && parseColor(el.color, 0x8c)) || {
+		r: 0,
+		g: 0,
+		b: 0,
+		a: 0,
+	};
+	return { kind: 'box', element: el, rect, clip: intersect(rect, clip), color };
+}
+
+function layoutField(
+	el: FieldElement | PwdfieldElement,
+	imgsize: number,
+	font: FontMetrics,
+	form: Rect,
+	clip: Rect,
+): FieldLayout {
+	const x = Math.trunc(f(f(el.x) * imgsize));
+	const y = Math.trunc(f(f(el.y) * imgsize));
+	const w = Math.trunc(f(f(el.w) * imgsize));
+	const h = Math.trunc(f(f(el.h) * imgsize));
+	const rect = {
+		x1: form.x1 + x,
+		y1: form.y1 + y,
+		x2: form.x1 + x + w,
+		y2: form.y1 + y + h,
+	};
+	const boxClip = intersect(rect, clip);
+
+	if (el.type === 'field' && el.name === '') {
+		return {
+			kind: 'field',
+			element: el,
+			rect,
+			clip: boxClip,
+			editable: false,
+			text: {
+				rect,
+				clip: boxClip,
+				text: el.label,
+				halign: 'start',
+				valign: 'start',
+			},
+			cursorX: rect.x1,
+			labelAbove: null,
+		};
+	}
+
+	const value = el.type === 'field' ? el.default : '';
+	const insetX = TEXT_DISTANCE_X + 1;
+	const frameRect = {
+		x1: rect.x1 + insetX,
+		y1: rect.y1 + 1,
+		x2: rect.x2 - insetX,
+		y2: rect.y2 - 1,
+	};
+	const localClip = intersect(frameRect, boxClip);
+	const txtWidth = textDimension(font, value).width;
+	const cursorWidth = textDimension(font, '_').width;
+	const frameW = frameRect.x2 - frameRect.x1;
+	// KEY_END moves cursor to Text.size() and scrolls so text + '_' fit inside FrameRect
+	const hScroll =
+		txtWidth + cursorWidth > frameW ? txtWidth + cursorWidth - frameW : 0;
+	const boxH = rect.y2 - rect.y1;
+	// createTextField sets VAlign=UPPERLEFT on field[]; pwdfield keeps CGUIEditBox's CENTER default
+	const textY1 =
+		el.type === 'field'
+			? frameRect.y1
+			: frameRect.y1 +
+				Math.trunc((frameRect.y2 - frameRect.y1) / 2) -
+				Math.trunc(boxH / 2);
+	const textRect = {
+		x1: frameRect.x1 - hScroll,
+		y1: textY1,
+		x2: frameRect.x1 - hScroll + txtWidth,
+		y2: textY1 + boxH,
+	};
+	const cps = Array.from(value, (c) => c.codePointAt(0) ?? 0);
+	const lastCp = cps.length > 0 ? cps[cps.length - 1] : 0;
+	const cursorX = textRect.x1 + txtWidth + font.kerning(0x5f, lastCp);
+
+	let labelAbove: TextBlock | null = null;
+	if (el.label !== '') {
+		const labelRect = {
+			x1: rect.x1,
+			y1: rect.y1 - font.lineHeight,
+			x2: rect.x2,
+			y2: rect.y1,
+		};
+		labelAbove = {
+			rect: labelRect,
+			clip: intersect(labelRect, clip),
+			text: el.label,
+			halign: 'start',
+			valign: 'start',
+		};
+	}
+
+	return {
+		kind: 'field',
+		element: el,
+		rect,
+		clip: boxClip,
+		editable: true,
+		text: {
+			rect: textRect,
+			clip: localClip,
+			text: value,
+			halign: 'start',
+			valign: 'font-center',
+		},
+		cursorX,
+		labelAbove,
+	};
+}
+
+function layoutCheckbox(
+	el: CheckboxElement,
+	imgsize: number,
+	font: FontMetrics,
+	screen: Screen,
+	form: Rect,
+	clip: Rect,
+): CheckboxLayout {
+	// clientlauncher.cpp config_guienv(): gui_scaling clamped 0.5..20
+	const scale = f(
+		Math.min(Math.max(f(screen.guiScaling), 0.5), 20) * f(screen.density),
+	);
+	const cbSize = Math.trunc(f(17 * scale));
+	const icon: CheckboxIconKind =
+		scale > 3.5 ? '64' : scale > 2 ? '32' : scale > 1.5 ? '16' : 'builtin';
+	const labelDim = textDimension(font, el.label);
+	const yCenter = Math.trunc((Math.max(labelDim.height, cbSize) + 1) / 2);
+	const posX = form.x1 + Math.trunc(f(f(el.x) * imgsize));
+	const posY = form.y1 + Math.trunc(f(f(el.y) * imgsize));
+	const rect = {
+		x1: posX,
+		y1: posY - yCenter,
+		x2: posX + labelDim.width + cbSize + 7,
+		y2: posY + yCenter,
+	};
+	const elClip = intersect(rect, clip);
+	const boxY1 = rect.y1 + Math.trunc((rect.y2 - rect.y1 - cbSize) / 2);
+	const boxRect = {
+		x1: rect.x1,
+		y1: boxY1,
+		x2: rect.x1 + cbSize,
+		y2: boxY1 + cbSize,
+	};
+	const label: TextBlock | null = el.label
+		? {
+				rect: {
+					x1: rect.x1 + cbSize + 5,
+					y1: rect.y1,
+					x2: rect.x2,
+					y2: rect.y2,
+				},
+				clip: elClip,
+				text: el.label,
+				halign: 'start',
+				valign: 'font-center',
+			}
+		: null;
+	return {
+		kind: 'checkbox',
+		element: el,
+		rect,
+		clip: elClip,
+		boxRect,
+		icon,
+		label,
+	};
+}
+
+/** GUIFormSpecMenu::setInitialFocus() when set_focus[] did not focus a descendant */
+function resolveInitialFocus(
+	fsElements: readonly Element[],
+	laidOut: readonly (ElementLayout | null)[],
+): number | null {
+	let targetName: string | null = null;
+	let focused: number | null = null;
+	for (let i = 0; i < fsElements.length; i++) {
+		const el = fsElements[i];
+		if (el.type === 'set_focus') {
+			targetName = el.name;
+			continue;
+		}
+		if (targetName === null) continue;
+		if (isButtonElement(el) && el.name === targetName) focused = i;
+		else if (el.type === 'field' && el.name !== '' && el.name === targetName)
+			focused = i;
+		else if (el.type === 'pwdfield' && el.name === targetName) focused = i;
+		else if (el.type === 'checkbox' && el.name === targetName) focused = i;
+	}
+	if (focused !== null) return focused;
+
+	// 1. first empty editbox
+	for (let i = 0; i < laidOut.length; i++) {
+		const l = laidOut[i];
+		if (l?.kind === 'field' && l.editable && l.text.text === '') return i;
+	}
+	// 2. first editbox
+	for (let i = 0; i < laidOut.length; i++) {
+		const l = laidOut[i];
+		if (l?.kind === 'field' && l.editable) return i;
+	}
+	// 4. last button
+	for (let i = laidOut.length - 1; i >= 0; i--) {
+		if (laidOut[i]?.kind === 'button') return i;
+	}
+	// 5. first focusable (not statictext, not tabheader)
+	for (let i = 0; i < laidOut.length; i++) {
+		const l = laidOut[i];
+		if (l && l.kind !== 'label' && l.kind !== 'tooltip') return i;
+	}
+	return null;
+}
+
 /** legacySortElements priorities for formspec_version < 3 */
 function legacyPriority(el: Element): number {
-	return el.type === 'label' ? 4 : 0;
+	if (el.type === 'box') return -2;
+	if (el.type === 'label') return 4;
+	return 0;
 }
 
 function bgcolorState(
@@ -386,17 +692,31 @@ export function layoutFormspec(
 		};
 	}
 
-	const formClip = intersect(form, {
+	const screenRect = {
 		x1: 0,
 		y1: 0,
 		x2: screen.width,
 		y2: screen.height,
-	});
+	};
+	const formClip = intersect(form, screenRect);
 	const nameTooltips: Record<string, TooltipSpec> = {};
 	const elements = fs.elements.map((el) => {
 		if (isButtonElement(el)) return layoutButton(el, imgsize, form, formClip);
 		if (el.type === 'label')
 			return layoutLabel(el, imgsize, font, form, formClip);
+		if (el.type === 'vertlabel')
+			return layoutVertlabel(el, imgsize, font, form, formClip);
+		if (el.type === 'box')
+			return layoutBox(
+				el,
+				imgsize,
+				form,
+				header.version < 3 ? screenRect : formClip,
+			);
+		if (el.type === 'field' || el.type === 'pwdfield')
+			return layoutField(el, imgsize, font, form, formClip);
+		if (el.type === 'checkbox')
+			return layoutCheckbox(el, imgsize, font, screen, form, formClip);
 		if (el.type === 'tooltip') {
 			if (el.mode === 'area')
 				return layoutAreaTooltip(el, imgsize, form, formClip);
@@ -421,6 +741,7 @@ export function layoutFormspec(
 		header.version,
 		options.fullscreenBg ?? DEFAULT_FULLSCREEN_BG,
 	);
+	const initialFocus = resolveInitialFocus(fs.elements, elements);
 	return {
 		screen,
 		imgsize,
@@ -428,6 +749,7 @@ export function layoutFormspec(
 		font,
 		form,
 		...bg,
+		initialFocus,
 		nameTooltips,
 		elements,
 		drawOrder,
@@ -447,7 +769,14 @@ export function elementAt(layout: Layout, x: number, y: number): number | null {
 	for (let k = layout.drawOrder.length - 1; k >= 0; k--) {
 		const i = layout.drawOrder[k];
 		const el = layout.elements[i];
-		if (el?.kind === 'button' && pointInside(el.clip, x, y)) return i;
+		if (
+			(el?.kind === 'button' ||
+				el?.kind === 'box' ||
+				el?.kind === 'field' ||
+				el?.kind === 'checkbox') &&
+			pointInside(el.clip, x, y)
+		)
+			return i;
 	}
 	return null;
 }
@@ -466,7 +795,12 @@ export function tooltipAt(
 	const hovered = elementAt(layout, x, y);
 	if (hovered !== null) {
 		const el = layout.elements[hovered];
-		if (el?.kind === 'button' && el.element.name) {
+		if (
+			(el?.kind === 'button' ||
+				el?.kind === 'field' ||
+				el?.kind === 'checkbox') &&
+			el.element.name
+		) {
 			const spec = layout.nameTooltips[el.element.name];
 			if (spec?.text) return spec;
 		}
@@ -518,15 +852,25 @@ export function tooltipRect(
 export function editBox(layout: Layout, i: number): Rect | null {
 	const el = layout.elements[i];
 	if (!el) return null;
-	if (el.kind === 'button' || el.kind === 'tooltip')
+	if (
+		el.kind === 'button' ||
+		el.kind === 'box' ||
+		el.kind === 'field' ||
+		el.kind === 'checkbox' ||
+		el.kind === 'tooltip'
+	)
 		return isEmpty(el.clip) ? null : el.clip;
 	const boxes = el.blocks
 		.map((b) => {
 			if (b.valign !== 'center') return b.clip;
 			const o = textOrigin(layout.font, b.text, b.rect, b.halign, b.valign);
 			const dim = textDimension(layout.font, b.text);
+			const h =
+				el.element.type === 'vertlabel'
+					? Array.from(el.element.text).length * layout.font.lineHeight
+					: dim.height;
 			return intersect(
-				{ x1: o.x, y1: o.y, x2: o.x + dim.width, y2: o.y + dim.height },
+				{ x1: o.x, y1: o.y, x2: o.x + dim.width, y2: o.y + h },
 				b.clip,
 			);
 		})

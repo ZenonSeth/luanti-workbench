@@ -13,7 +13,11 @@ export function validateFormspec(result: ParseResult): Diagnostic[] {
 		const el = elements[i];
 		const range = ranges[i] ?? { start: 0, end: 0 };
 
-		if (isButtonElement(el)) {
+		if (
+			isButtonElement(el) ||
+			el.type === 'pwdfield' ||
+			el.type === 'checkbox'
+		) {
 			if (!el.name) {
 				diagnostics.push({
 					level: 'error',
@@ -22,6 +26,13 @@ export function validateFormspec(result: ParseResult): Diagnostic[] {
 					end: range.end,
 				});
 			}
+		} else if (el.type === 'set_focus' && !el.name) {
+			diagnostics.push({
+				level: 'error',
+				message: 'set_focus: element name is empty',
+				start: range.start,
+				end: range.end,
+			});
 		} else if (el.type === 'tooltip' && el.mode === 'name' && !el.name) {
 			diagnostics.push({
 				level: 'error',
@@ -56,15 +67,34 @@ export function validateFormspec(result: ParseResult): Diagnostic[] {
 
 	for (let i = 0; i < elements.length; i++) {
 		const el = elements[i];
-		if (el.type !== 'tooltip' || el.mode !== 'name' || !el.name) continue;
-		if (!nameCounts.has(el.name)) {
-			const range = ranges[i] ?? { start: 0, end: 0 };
-			diagnostics.push({
-				level: 'warning',
-				message: `tooltip: no element named "${el.name}"`,
-				start: range.start,
-				end: range.end,
-			});
+		const range = ranges[i] ?? { start: 0, end: 0 };
+		if (el.type === 'tooltip' && el.mode === 'name' && el.name) {
+			if (!nameCounts.has(el.name)) {
+				diagnostics.push({
+					level: 'warning',
+					message: `tooltip: no element named "${el.name}"`,
+					start: range.start,
+					end: range.end,
+				});
+			}
+		} else if (el.type === 'set_focus' && el.name) {
+			let after = false;
+			for (let j = i + 1; j < elements.length; j++) {
+				if (elementName(elements[j]) === el.name) {
+					after = true;
+					break;
+				}
+			}
+			if (!after) {
+				diagnostics.push({
+					level: 'warning',
+					message: nameCounts.has(el.name)
+						? `set_focus: must appear before "${el.name}"`
+						: `set_focus: no element named "${el.name}"`,
+					start: range.start,
+					end: range.end,
+				});
+			}
 		}
 	}
 

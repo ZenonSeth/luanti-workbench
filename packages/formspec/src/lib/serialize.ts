@@ -35,6 +35,20 @@ export function serializeElement(el: Element): string {
 					: '';
 			return `label[${formatNumber(el.x)},${formatNumber(el.y)};${geom}${formspecEscape(el.text)}]`;
 		}
+		case 'vertlabel':
+			return `vertlabel[${formatNumber(el.x)},${formatNumber(el.y)};${formspecEscape(el.text)}]`;
+		case 'box':
+			return `box[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.color}]`;
+		case 'field':
+			return `field[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.name};${formspecEscape(el.label)};${formspecEscape(el.default)}]`;
+		case 'pwdfield':
+			return `pwdfield[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.name};${formspecEscape(el.label)}]`;
+		case 'set_focus':
+			return `set_focus[${el.name}${el.force !== undefined ? `;${el.force}` : ''}]`;
+		case 'checkbox': {
+			const sel = el.selected === undefined ? '' : `;${el.selected}`;
+			return `checkbox[${formatNumber(el.x)},${formatNumber(el.y)};${el.name};${formspecEscape(el.label)}${sel}]`;
+		}
 		case 'bgcolor': {
 			const args = [el.color, el.fullscreen, el.fbgcolor];
 			while (args.length > 1 && args[args.length - 1] === undefined) args.pop();

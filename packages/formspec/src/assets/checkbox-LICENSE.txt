@@ -1,0 +1,6 @@
+checkbox_16.png, checkbox_32.png, checkbox_64.png
+
+Source: Luanti (textures/base/pack/checkbox_*.png)
+Copyright (C) 2010-2024 celeron55, Perttu Ahola <celeron55@gmail.com> and contributors
+License: Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0)
+https://creativecommons.org/licenses/by-sa/3.0/

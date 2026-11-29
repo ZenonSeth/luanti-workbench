@@ -1,7 +1,7 @@
 // StaticText logic: word wrapping (updateText) and text placement (draw).
 import { type FontMetrics, textDimension } from './font';
 
-export type Align = 'start' | 'center' | 'end';
+export type Align = 'start' | 'center' | 'font-center' | 'end';
 
 export interface TextRect {
 	x1: number;
@@ -25,6 +25,8 @@ export function textOrigin(
 	let x = rect.x1;
 	let y = rect.y1;
 	if (valign === 'center') y = idiv(rect.y1 + rect.y2, 2) - idiv(dim.height, 2);
+	else if (valign === 'font-center')
+		y = rect.y1 + idiv(rect.y2 - rect.y1 - dim.height, 2);
 	else if (valign === 'end') y = rect.y2 - dim.height;
 	if (halign === 'center') x = idiv(rect.x1 + rect.x2, 2) - idiv(dim.width, 2);
 	else if (halign === 'end') x = rect.x2 - dim.width;

@@ -41,14 +41,28 @@ describe('validateFormspec', () => {
 		]);
 	});
 
-	it('warns on orphaned name tooltips but not matched or area tooltips', () => {
+	it('warns on orphaned name tooltips and misplaced or missing set_focus targets', () => {
 		const parsed = parseFormspec(
-			'formspec_version[6]size[8,6]tooltip[before;OK]button[0,0;2,1;before;Btn]tooltip[ghost;Missing]tooltip[0,0;2,1;Area]',
+			'formspec_version[6]size[8,6]tooltip[before;OK]button[0,0;2,1;before;Btn]set_focus[before;true]set_focus[missing;true]tooltip[ghost;Missing]tooltip[0,0;2,1;Area]',
 		);
 		const diags = validateFormspec(parsed);
-		expect(diags).toHaveLength(1);
-		expect(diags[0].level).toBe('warning');
-		expect(diags[0].message).toBe('tooltip: no element named "ghost"');
+		expect(diags.map((d) => d.message)).toEqual([
+			'set_focus: must appear before "before"',
+			'set_focus: no element named "missing"',
+			'tooltip: no element named "ghost"',
+		]);
+	});
+
+	it('errors on empty pwdfield/checkbox/set_focus names but allows unnamed field', () => {
+		const parsed = parseFormspec(
+			'formspec_version[6]size[8,6]field[0,0;3,1;;Read label;]pwdfield[0,1;3,1;;Pass]checkbox[0,2;;Check]set_focus[]',
+		);
+		const diags = validateFormspec(parsed);
+		expect(diags.map((d) => d.message)).toEqual([
+			'pwdfield: element name is empty',
+			'checkbox: element name is empty',
+			'set_focus: element name is empty',
+		]);
 	});
 });
 

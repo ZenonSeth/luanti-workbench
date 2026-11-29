@@ -90,6 +90,64 @@ export interface LabelElement {
 	text: string;
 }
 
+export interface VertlabelElement {
+	type: 'vertlabel';
+	x: number;
+	y: number;
+	/** Unescaped text */
+	text: string;
+}
+
+export interface BoxElement {
+	type: 'box';
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	color: string;
+}
+
+export interface FieldElement {
+	type: 'field';
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	name: string;
+	/** Unescaped label */
+	label: string;
+	/** Unescaped default text */
+	default: string;
+}
+
+export interface PwdfieldElement {
+	type: 'pwdfield';
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	name: string;
+	/** Unescaped label */
+	label: string;
+}
+
+export interface SetFocusElement {
+	type: 'set_focus';
+	name: string;
+	force?: string;
+}
+
+export interface CheckboxElement {
+	type: 'checkbox';
+	x: number;
+	y: number;
+	name: string;
+	/** Unescaped label */
+	label: string;
+	/** Undefined when the 4th argument is omitted */
+	selected?: boolean;
+}
+
 export interface ElementTooltip {
 	type: 'tooltip';
 	mode: 'name';
@@ -125,6 +183,12 @@ export interface RawElement {
 export type Element =
 	| ButtonElement
 	| LabelElement
+	| VertlabelElement
+	| BoxElement
+	| FieldElement
+	| PwdfieldElement
+	| SetFocusElement
+	| CheckboxElement
 	| BgcolorElement
 	| TooltipElement
 	| RawElement;
@@ -175,6 +239,12 @@ const SUPPORTED = new Set([
 	'button_url_exit',
 	'button_key',
 	'label',
+	'vertlabel',
+	'box',
+	'field',
+	'pwdfield',
+	'set_focus',
+	'checkbox',
 	'bgcolor',
 	'tooltip',
 ]);
@@ -363,6 +433,116 @@ function parseLabel(p: Parser, body: string): boolean {
 	return true;
 }
 
+function parseVertlabel(p: Parser, body: string): boolean {
+	const args = p.args('vertlabel', body, 2, 2);
+	if (!args) return false;
+	const pos = p.vec2('vertlabel', 'position', args[0]);
+	if (!pos) return false;
+	if (!p.header.size)
+		p.report('warning', 'vertlabel: used without a size[] element');
+	p.push({
+		type: 'vertlabel',
+		x: pos.x,
+		y: pos.y,
+		text: unescapeString(args[1]),
+	});
+	return true;
+}
+
+function parseBox(p: Parser, body: string): boolean {
+	const args = p.args('box', body, 3, 3);
+	if (!args) return false;
+	const pos = p.vec2('box', 'position', args[0]);
+	if (!pos) return false;
+	const geom = p.vec2('box', 'size', args[1]);
+	if (!geom) return false;
+	if (args[2] && !parseColor(args[2], 0x8c))
+		p.report('warning', `box: invalid color "${args[2]}"; drawn transparent`);
+	p.push({
+		type: 'box',
+		x: pos.x,
+		y: pos.y,
+		w: geom.x,
+		h: geom.y,
+		color: args[2],
+	});
+	return true;
+}
+
+function parseField(p: Parser, body: string): boolean {
+	const args = p.args('field', body, 3, 5);
+	if (!args) return false;
+	if (args.length === 3 || args.length === 4) {
+		p.report(
+			'warning',
+			'field: unpositioned 3/4-argument form is not supported in the preview',
+		);
+		return false;
+	}
+	const pos = p.vec2('field', 'position', args[0]);
+	if (!pos) return false;
+	const geom = p.vec2('field', 'size', args[1]);
+	if (!geom) return false;
+	if (!p.header.size)
+		p.report('warning', 'field: used without a size[] element');
+	p.push({
+		type: 'field',
+		x: pos.x,
+		y: pos.y,
+		w: geom.x,
+		h: geom.y,
+		name: args[2],
+		label: unescapeString(args[3]),
+		default: unescapeString(args[4]),
+	});
+	return true;
+}
+
+function parsePwdfield(p: Parser, body: string): boolean {
+	const args = p.args('pwdfield', body, 4, 4);
+	if (!args) return false;
+	const pos = p.vec2('pwdfield', 'position', args[0]);
+	if (!pos) return false;
+	const geom = p.vec2('pwdfield', 'size', args[1]);
+	if (!geom) return false;
+	p.push({
+		type: 'pwdfield',
+		x: pos.x,
+		y: pos.y,
+		w: geom.x,
+		h: geom.y,
+		name: args[2],
+		label: unescapeString(args[3]),
+	});
+	return true;
+}
+
+function parseSetFocus(p: Parser, body: string): boolean {
+	const args = p.args('set_focus', body, 1, 2);
+	if (!args) return false;
+	const el: SetFocusElement = { type: 'set_focus', name: args[0] };
+	if (args.length >= 2) el.force = args[1];
+	p.push(el);
+	return true;
+}
+
+function parseCheckbox(p: Parser, body: string): boolean {
+	const args = p.args('checkbox', body, 3, 4);
+	if (!args) return false;
+	const pos = p.vec2('checkbox', 'position', args[0]);
+	if (!pos) return false;
+	const el: CheckboxElement = {
+		type: 'checkbox',
+		x: pos.x,
+		y: pos.y,
+		name: args[1],
+		label: unescapeString(args[2]),
+	};
+	if (args.length >= 4) el.selected = isYes(args[3]);
+	p.push(el);
+	return true;
+}
+
 function parseBgcolor(p: Parser, body: string): boolean {
 	const args = p.args('bgcolor', body, 1, 3);
 	if (!args) return false;
@@ -472,6 +652,12 @@ function parseBodyElement(p: Parser, text: string) {
 	let handled = false;
 	if (isButtonType(name)) handled = parseButton(p, name, body);
 	else if (name === 'label') handled = parseLabel(p, body);
+	else if (name === 'vertlabel') handled = parseVertlabel(p, body);
+	else if (name === 'box') handled = parseBox(p, body);
+	else if (name === 'field') handled = parseField(p, body);
+	else if (name === 'pwdfield') handled = parsePwdfield(p, body);
+	else if (name === 'set_focus') handled = parseSetFocus(p, body);
+	else if (name === 'checkbox') handled = parseCheckbox(p, body);
 	else if (name === 'bgcolor') handled = parseBgcolor(p, body);
 	else if (name === 'tooltip') handled = parseTooltip(p, body);
 	if (handled) return;

@@ -1,12 +1,18 @@
 // Source edits made from the preview: find the text to replace inside an element's source range.
 import {
 	type AreaTooltip,
+	type BoxElement,
 	type ButtonElement,
+	type CheckboxElement,
 	type Element,
+	type FieldElement,
 	type HeaderKey,
 	isButtonElement,
 	type LabelElement,
 	type ParseResult,
+	type PwdfieldElement,
+	type SetFocusElement,
+	type VertlabelElement,
 } from './parse';
 
 export interface ElementDefault {
@@ -17,9 +23,24 @@ export interface ElementDefault {
 		| 'button_url_exit'
 		| 'button_key'
 		| 'label'
+		| 'vertlabel'
+		| 'box'
+		| 'field'
+		| 'pwdfield'
+		| 'checkbox'
+		| 'set_focus'
 		| 'tooltip';
 	label: string;
-	element: ButtonElement | LabelElement | AreaTooltip;
+	element:
+		| ButtonElement
+		| LabelElement
+		| VertlabelElement
+		| BoxElement
+		| FieldElement
+		| PwdfieldElement
+		| CheckboxElement
+		| SetFocusElement
+		| AreaTooltip;
 }
 
 export const ELEMENT_DEFAULTS: readonly ElementDefault[] = [
@@ -98,6 +119,76 @@ export const ELEMENT_DEFAULTS: readonly ElementDefault[] = [
 			x: 1,
 			y: 1,
 			text: 'Label',
+		},
+	},
+	{
+		key: 'vertlabel',
+		label: 'vertlabel[]',
+		element: {
+			type: 'vertlabel',
+			x: 1,
+			y: 1,
+			text: 'Vertical',
+		},
+	},
+	{
+		key: 'box',
+		label: 'box[]',
+		element: {
+			type: 'box',
+			x: 1,
+			y: 1,
+			w: 3,
+			h: 1.5,
+			color: '#ffffff40',
+		},
+	},
+	{
+		key: 'field',
+		label: 'field[]',
+		element: {
+			type: 'field',
+			x: 1,
+			y: 1,
+			w: 4,
+			h: 0.8,
+			name: 'field',
+			label: 'Field',
+			default: '',
+		},
+	},
+	{
+		key: 'pwdfield',
+		label: 'pwdfield[]',
+		element: {
+			type: 'pwdfield',
+			x: 1,
+			y: 1,
+			w: 4,
+			h: 0.8,
+			name: 'password',
+			label: 'Password',
+		},
+	},
+	{
+		key: 'checkbox',
+		label: 'checkbox[]',
+		element: {
+			type: 'checkbox',
+			x: 1,
+			y: 1,
+			name: 'checkbox',
+			label: 'Checkbox',
+			selected: false,
+		},
+	},
+	{
+		key: 'set_focus',
+		label: 'set_focus[]',
+		element: {
+			type: 'set_focus',
+			name: 'field',
+			force: 'true',
 		},
 	},
 	{
@@ -348,8 +439,34 @@ export function mergeEdits(
 
 /** Returns the formspec field name owned by an element, if it is a named element */
 export function elementName(el: Element): string | undefined {
-	if (isButtonElement(el)) return el.name || undefined;
+	if (
+		isButtonElement(el) ||
+		el.type === 'field' ||
+		el.type === 'pwdfield' ||
+		el.type === 'checkbox'
+	) {
+		return el.name || undefined;
+	}
 	return undefined;
+}
+
+/** Sized unnamed element (area label, box, or unnamed field) that pairs with an area tooltip */
+export function unnamedSizedBox(el: Element): BoxGeom | null {
+	if (
+		el.type === 'label' &&
+		el.w !== undefined &&
+		el.h !== undefined &&
+		(el.w !== 0 || el.h !== 0)
+	) {
+		return { x: el.x, y: el.y, w: el.w, h: el.h };
+	}
+	if (el.type === 'box' && (el.w !== 0 || el.h !== 0)) {
+		return { x: el.x, y: el.y, w: el.w, h: el.h };
+	}
+	if (el.type === 'field' && !el.name && (el.w !== 0 || el.h !== 0)) {
+		return { x: el.x, y: el.y, w: el.w, h: el.h };
+	}
+	return null;
 }
 
 /** Element names used by more than one element in the formspec */
@@ -404,26 +521,24 @@ export function associatedTooltips(
 				byOwner.set(i, ttIdx);
 				for (const idx of allByName.get(name) ?? []) hidden.add(idx);
 			}
-		} else if (
-			el.type === 'label' &&
-			el.w !== undefined &&
-			el.h !== undefined &&
-			(el.w !== 0 || el.h !== 0)
-		) {
-			for (let j = 0; j < elements.length; j++) {
-				if (hidden.has(j)) continue;
-				const tt = elements[j];
-				if (
-					tt.type === 'tooltip' &&
-					tt.mode === 'area' &&
-					tt.x === el.x &&
-					tt.y === el.y &&
-					tt.w === el.w &&
-					tt.h === el.h
-				) {
-					byOwner.set(i, j);
-					hidden.add(j);
-					break;
+		} else {
+			const box = unnamedSizedBox(el);
+			if (box) {
+				for (let j = 0; j < elements.length; j++) {
+					if (hidden.has(j)) continue;
+					const tt = elements[j];
+					if (
+						tt.type === 'tooltip' &&
+						tt.mode === 'area' &&
+						tt.x === box.x &&
+						tt.y === box.y &&
+						tt.w === box.w &&
+						tt.h === box.h
+					) {
+						byOwner.set(i, j);
+						hidden.add(j);
+						break;
+					}
 				}
 			}
 		}

@@ -406,3 +406,120 @@ describe('tooltips', () => {
 		expect(corner.y1).toBe(800 - 2 * h - l.btnHeight);
 	});
 });
+
+describe('vertlabel and box', () => {
+	it('centers vertlabel on X with one character per line and clickthrough', () => {
+		const { formspec } = parseFormspec(
+			'formspec_version[6]size[8,6]button[1,0.5;2,2;b;B]vertlabel[2,0.5;Hi]',
+		);
+		const l = layoutFormspec(formspec, screen(1280, 800));
+		const vl = l.elements[1];
+		expect(vl?.kind).toBe('label');
+		if (vl?.kind !== 'label') return;
+		// X=2 -> 2*53 = 106, centered in imgsize (53): 106 - 26 = 80
+		expect(vl.rect.x1).toBe(l.form.x1 + 106 - 26);
+		expect(vl.rect.x2 - vl.rect.x1).toBe(53);
+		expect(vl.blocks[0].text).toBe('H\ni\n');
+		// vertlabel does not block button hover
+		expect(elementAt(l, l.form.x1 + 106, l.form.y1 + 35)).toBe(0);
+		// editBox covers only the 2 drawn lines
+		const eb = editBox(l, 1);
+		expect(eb && eb.y2 - eb.y1).toBe(2 * l.font.lineHeight);
+	});
+
+	it('applies default 0x8c alpha to hex box colors, sorts box behind buttons in v2, and keeps noclip in v2', () => {
+		const v2 = layoutFormspec(
+			parseFormspec(
+				'formspec_version[2]size[4,4]button[1,1;2,1;b;B]box[1,1;5,1;#ff0000]',
+			).formspec,
+			screen(1280, 800),
+		);
+		expect(v2.drawOrder).toEqual([1, 0]);
+		const boxV2 = v2.elements[1];
+		expect(boxV2?.kind).toBe('box');
+		if (boxV2?.kind !== 'box') return;
+		expect(boxV2.color).toEqual({ r: 255, g: 0, b: 0, a: 0x8c });
+		expect(boxV2.clip.x2).toBeGreaterThan(v2.form.x2);
+
+		const v3 = layoutFormspec(
+			parseFormspec(
+				'formspec_version[3]size[4,4]button[1,1;2,1;b;B]box[1,1;5,1;red]',
+			).formspec,
+			screen(1280, 800),
+		);
+		expect(v3.drawOrder).toEqual([0, 1]);
+		const boxV3 = v3.elements[1];
+		if (boxV3?.kind !== 'box') return;
+		expect(boxV3.color).toEqual({ r: 255, g: 0, b: 0, a: 255 });
+		expect(boxV3.clip.x2).toBe(v3.form.x2);
+	});
+});
+
+describe('fields and focus', () => {
+	it('places label above named field, scrolls overflowing default to tail, and focuses first empty editbox', () => {
+		const { formspec } = parseFormspec(
+			'formspec_version[6]size[12,8]field[0.5,0.8;5,0.8;f1;Title;Hello]field[6.5,0.8;5,0.8;empty;;]field[6.5,2.4;5,0.8;long;;A default text that is much longer than the field is wide]',
+		);
+		const l = layoutFormspec(formspec, screen(1280, 800));
+		// Second field ('empty') is the first empty editbox
+		expect(l.initialFocus).toBe(1);
+
+		const f1 = l.elements[0];
+		expect(f1?.kind).toBe('field');
+		if (f1?.kind !== 'field') return;
+		expect(f1.editable).toBe(true);
+		expect(f1.labelAbove?.rect.y2).toBe(f1.rect.y1);
+		expect(f1.labelAbove?.rect.y1).toBe(f1.rect.y1 - l.font.lineHeight);
+
+		const long = l.elements[2];
+		if (long?.kind !== 'field') return;
+		// Scrolled left so text + '_' fits inside FrameRect
+		expect(long.text.rect.x1).toBeLessThan(long.rect.x1);
+		expect(long.cursorX + textDimension(l.font, '_').width).toBe(
+			long.rect.x2 - 3,
+		);
+	});
+
+	it('honors set_focus before the target element and treats unnamed field as plain label', () => {
+		const { formspec } = parseFormspec(
+			'formspec_version[6]size[12,8]set_focus[btn;true]field[0.5,0.8;5,0.8;empty;;]field[0.5,2;5,0.8;;Read label;Ignored]button[6.5,6.7;3,0.8;btn;Button]',
+		);
+		const l = layoutFormspec(formspec, screen(1280, 800));
+		expect(l.initialFocus).toBe(3);
+		const unnamed = l.elements[2];
+		if (unnamed?.kind !== 'field') return;
+		expect(unnamed.editable).toBe(false);
+		expect(unnamed.text.text).toBe('Read label');
+	});
+});
+
+describe('checkboxes', () => {
+	it('centers checkbox on Y and switches icon tier with effective scale', () => {
+		const fs = parseFormspec(
+			'formspec_version[6]size[12,8]checkbox[0.5,1.5;cb;Checked;true]',
+		).formspec;
+		const gs1 = layoutFormspec(fs, screen(1280, 800, 1, 1));
+		const cb1 = gs1.elements[0];
+		expect(cb1?.kind).toBe('checkbox');
+		if (cb1?.kind !== 'checkbox') return;
+		expect(cb1.boxRect.x2 - cb1.boxRect.x1).toBe(17);
+		expect(cb1.icon).toBe('builtin');
+		expect(cb1.label?.rect.x1).toBe(cb1.rect.x1 + 17 + 5);
+
+		const gs2 = layoutFormspec(fs, screen(1280, 800, 2, 1));
+		const cb2 = gs2.elements[0];
+		if (cb2?.kind !== 'checkbox') return;
+		expect(cb2.boxRect.x2 - cb2.boxRect.x1).toBe(34);
+		expect(cb2.icon).toBe('16');
+
+		const gs3 = layoutFormspec(fs, screen(1280, 800, 2.5, 1));
+		const cb3 = gs3.elements[0];
+		if (cb3?.kind !== 'checkbox') return;
+		expect(cb3.icon).toBe('32');
+
+		const gs4 = layoutFormspec(fs, screen(1280, 800, 4, 1));
+		const cb4 = gs4.elements[0];
+		if (cb4?.kind !== 'checkbox') return;
+		expect(cb4.icon).toBe('64');
+	});
+});

@@ -179,9 +179,79 @@ describe('parseFormspec elements', () => {
 		expect(badColor.diagnostics[0].level).toBe('error');
 	});
 
+	it('parses vertlabel and box', () => {
+		const { formspec, diagnostics } = parseFormspec(
+			'formspec_version[6]size[8,6]vertlabel[2,1;Up\\;Down]box[0.5,1;3,2;#ff8800]',
+		);
+		expect(diagnostics).toEqual([]);
+		expect(formspec.elements).toEqual([
+			{ type: 'vertlabel', x: 2, y: 1, text: 'Up;Down' },
+			{ type: 'box', x: 0.5, y: 1, w: 3, h: 2, color: '#ff8800' },
+		]);
+	});
+
+	it('parses field, pwdfield, and set_focus, and warns on unpositioned field', () => {
+		const { formspec, diagnostics } = parseFormspec(
+			'formspec_version[6]size[8,6]set_focus[f2;true]field[0.5,1;4,0.8;f1;Label\\;1;Default\\]]pwdfield[0.5,2.5;4,0.8;f2;Secret]',
+		);
+		expect(diagnostics).toEqual([]);
+		expect(formspec.elements).toEqual([
+			{ type: 'set_focus', name: 'f2', force: 'true' },
+			{
+				type: 'field',
+				x: 0.5,
+				y: 1,
+				w: 4,
+				h: 0.8,
+				name: 'f1',
+				label: 'Label;1',
+				default: 'Default]',
+			},
+			{
+				type: 'pwdfield',
+				x: 0.5,
+				y: 2.5,
+				w: 4,
+				h: 0.8,
+				name: 'f2',
+				label: 'Secret',
+			},
+		]);
+
+		const unpos = parseFormspec('formspec_version[6]size[8,6]field[f;Lbl;Def]');
+		expect(unpos.formspec.elements[0].type).toBe('raw');
+		expect(unpos.diagnostics[0].level).toBe('warning');
+	});
+
+	it('parses 3-arg and 4-arg checkboxes', () => {
+		const { formspec, diagnostics } = parseFormspec(
+			'formspec_version[6]size[8,6]checkbox[0.5,1;c1;Plain]checkbox[0.5,2;c2;On;true]checkbox[0.5,3;c3;Off;false]',
+		);
+		expect(diagnostics).toEqual([]);
+		expect(formspec.elements).toEqual([
+			{ type: 'checkbox', x: 0.5, y: 1, name: 'c1', label: 'Plain' },
+			{
+				type: 'checkbox',
+				x: 0.5,
+				y: 2,
+				name: 'c2',
+				label: 'On',
+				selected: true,
+			},
+			{
+				type: 'checkbox',
+				x: 0.5,
+				y: 3,
+				name: 'c3',
+				label: 'Off',
+				selected: false,
+			},
+		]);
+	});
+
 	it('reports unknown and not yet supported elements', () => {
 		const { diagnostics } = parseFormspec(
-			'formspec_version[2]size[1,1]box[1,1;1,1;#fff]frobnicate[]',
+			'formspec_version[2]size[1,1]table[1,1;1,1;t;a]frobnicate[]',
 		);
 		expect(diagnostics.map((d) => d.level)).toEqual(['info', 'warning']);
 	});
@@ -200,7 +270,14 @@ describe('serializeFormspec', () => {
 		'button_key[4,1.5;3,0.8;k;KEY_KEY_E]',
 		'tooltip[go;Click to go]',
 		'tooltip[1,1;2,1;Zone;#304050;#ffd27f]',
+		'vertlabel[5,1;Hi]',
 		'box[1,2;1,1;#f00]',
+		'set_focus[f1;true]',
+		'field[0.5,3;3,0.8;f1;Name;Alice]',
+		'pwdfield[4,3;3,0.8;pw;Pass]',
+		'checkbox[0.5,4.2;cb1;Check]',
+		'checkbox[4,4.2;cb2;Checked;true]',
+		'table[0,0;1,1;t;a]',
 	].join('\n');
 
 	it('round-trips a canonical string', () => {
