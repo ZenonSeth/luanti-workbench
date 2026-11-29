@@ -1,11 +1,13 @@
 ---
 import ChevronDown from '@lucide/astro/icons/chevron-down';
 import ChevronUp from '@lucide/astro/icons/chevron-up';
+import CircleExclamationPoint from '@lucide/astro/icons/circle-exclamation-point';
 import CircleQuestionMark from '@lucide/astro/icons/circle-question-mark';
 import PanelLeftClose from '@lucide/astro/icons/panel-left-close';
 import PanelLeftOpen from '@lucide/astro/icons/panel-left-open';
 import PanelRightClose from '@lucide/astro/icons/panel-right-close';
 import PanelRightOpen from '@lucide/astro/icons/panel-right-open';
+import TriangleExclamationPoint from '@lucide/astro/icons/triangle-exclamation-point';
 import X from '@lucide/astro/icons/x';
 import Logo from './assets/luanti.svg';
 import Layout from './Layout.astro';
@@ -195,7 +197,19 @@ const sheetSectionCss = `@media (width < 64rem) {${mobileTabs
 									aria-selected={idx === 0 ? 'true' : 'false'}
 									class:list={['tab tab-sm gap-1.5', idx === 0 && 'tab-active']}
 								>
-									{Icon && <Icon size={14} aria-hidden="true" />}
+									{
+										Icon && (
+											<span data-tab-icon="default" class="inline-flex">
+												<Icon size={14} aria-hidden="true" />
+											</span>
+										)
+									}
+									<span data-tab-icon="warning" class="text-warning hidden">
+										<TriangleExclamationPoint size={14} aria-hidden="true" />
+									</span>
+									<span data-tab-icon="error" class="text-error hidden">
+										<CircleExclamationPoint size={14} aria-hidden="true" />
+									</span>
 									<span class="truncate">{t.label}</span>
 								</button>
 							);
@@ -370,6 +384,23 @@ const sheetSectionCss = `@media (width < 64rem) {${mobileTabs
 		// Allow tool scripts to programmatically switch mobile tabs
 		workspace.addEventListener('tool:set-tab', ((e: CustomEvent<{ tab: string }>) => {
 			if (e.detail?.tab) selectMobileTab(e.detail.tab, false);
+		}) as EventListener);
+
+		workspace.addEventListener('tool:tab-status', ((
+			e: CustomEvent<{ tab: string; status: 'error' | 'warning' | null; title?: string }>,
+		) => {
+			const { tab, status, title } = e.detail ?? {};
+			if (!tab) return;
+			const btn = workspace.querySelector<HTMLButtonElement>(`[data-sheet-tab="${tab}"]`);
+			if (!btn) return;
+			const active = status ?? 'default';
+			for (const icon of btn.querySelectorAll<HTMLElement>('[data-tab-icon]')) {
+				const show = icon.dataset.tabIcon === active;
+				icon.classList.toggle('hidden', !show);
+				icon.classList.toggle('inline-flex', show);
+			}
+			if (title) btn.title = title;
+			else btn.removeAttribute('title');
 		}) as EventListener);
 
 		cycleBtn?.addEventListener('click', (e) => {

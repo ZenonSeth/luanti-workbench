@@ -3,9 +3,11 @@ import AppWindow from '@lucide/astro/icons/app-window';
 import Boxes from '@lucide/astro/icons/boxes';
 import ChevronDown from '@lucide/astro/icons/chevron-down';
 import ChevronUp from '@lucide/astro/icons/chevron-up';
+import CircleExclamationPoint from '@lucide/astro/icons/circle-exclamation-point';
 import Code from '@lucide/astro/icons/code';
 import Monitor from '@lucide/astro/icons/monitor';
 import Plus from '@lucide/astro/icons/plus';
+import TriangleExclamationPoint from '@lucide/astro/icons/triangle-exclamation-point';
 import X from '@lucide/astro/icons/x';
 import ThemeSwitcher from '@workbench/ui/ThemeSwitcher.astro';
 import ToolLayout from '@workbench/ui/ToolLayout.astro';
@@ -327,7 +329,16 @@ const SAMPLE = [
 				<Boxes size={16} aria-hidden="true" /> Elements
 			</button>
 			<button type="button" role="tab" class="tab gap-2" data-right-panel="source" aria-selected="false">
-				<Code size={16} aria-hidden="true" /> Source
+				<span data-tab-icon="default" class="inline-flex">
+					<Code size={16} aria-hidden="true" />
+				</span>
+				<span data-tab-icon="warning" class="text-warning hidden">
+					<TriangleExclamationPoint size={16} aria-hidden="true" />
+				</span>
+				<span data-tab-icon="error" class="text-error hidden">
+					<CircleExclamationPoint size={16} aria-hidden="true" />
+				</span>
+				Source
 			</button>
 		</div>
 
@@ -705,6 +716,7 @@ const SAMPLE = [
 	} from './lib/parse';
 	import { FONT_FAMILY, renderFormspec } from './lib/render';
 	import { formatNumber, serializeElement, serializeHeaderElement } from './lib/serialize';
+	import { diagnosticSeverity, diagnosticSummary, validateFormspec } from './lib/validate';
 	import arimoUrl from './assets/Arimo-Regular.ttf?url';
 
 	const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -716,6 +728,8 @@ const SAMPLE = [
 	const preview = $('#preview');
 	const stats = $('#stats');
 	const diagnosticsEl = $('#diagnostics');
+	const sourceTab = document.querySelector<HTMLButtonElement>('[data-right-panel="source"]');
+	const workspaceEl = document.querySelector<HTMLElement>('#tool-workspace');
 	const elementsList = $<HTMLUListElement>('#elements-list');
 	const elementsEmpty = $('#elements-empty');
 	const elementRowTpl = $<HTMLTemplateElement>('#element-row-tpl');
@@ -780,6 +794,21 @@ const SAMPLE = [
 				return li;
 			}),
 		);
+		const status = diagnosticSeverity(list);
+		const title = diagnosticSummary(list);
+		if (sourceTab) {
+			const active = status ?? 'default';
+			for (const icon of sourceTab.querySelectorAll<HTMLElement>('[data-tab-icon]')) {
+				const show = icon.dataset.tabIcon === active;
+				icon.classList.toggle('hidden', !show);
+				icon.classList.toggle('inline-flex', show);
+			}
+			if (title) sourceTab.title = title;
+			else sourceTab.removeAttribute('title');
+		}
+		workspaceEl?.dispatchEvent(
+			new CustomEvent('tool:tab-status', { detail: { tab: 'source', status, title } }),
+		);
 	}
 
 	function fit() {
@@ -802,7 +831,6 @@ const SAMPLE = [
 
 	// ---- panel tabs --------------------------------------------------------------
 
-	const workspaceEl = document.querySelector<HTMLElement>('#tool-workspace');
 	type Panel = 'form' | 'window';
 	type RightPanel = 'elements' | 'source';
 
@@ -1804,7 +1832,7 @@ const SAMPLE = [
 		drag = null;
 		renderMark();
 		fitSource();
-		renderDiagnostics(parsed.diagnostics);
+		renderDiagnostics([...parsed.diagnostics, ...validateFormspec(parsed)]);
 		syncFormFields();
 		syncElementsPanel();
 		update();
