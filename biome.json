@@ -6,7 +6,13 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"includes": ["**", "!!**/dist", "!!**/.astro", "!**/*.svg"]
+		"includes": [
+			"**",
+			"!!**/dist",
+			"!!**/.astro",
+			"!**/*.svg",
+			"!packages/formspec/src/lib/fonts"
+		]
 	},
 	"formatter": {
 		"enabled": true,

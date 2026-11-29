@@ -1,0 +1,181 @@
+// Canvas 2D painter replaying the engine's draw calls: drawMenu, GUIButton::draw, StaticText::draw, CGUITTFont::draw.
+import { type Color, cssColor } from './color';
+import { type FontMetrics, placeGlyphs } from './font';
+import {
+	type ButtonLayout,
+	intersect,
+	type LabelLayout,
+	type Layout,
+	type Rect,
+	type TextBlock,
+} from './layout';
+import {
+	type ButtonState,
+	buttonColors,
+	FONT_SHADOW_ALPHA,
+	FONT_SHADOW_OFFSET,
+	LABEL_TEXT,
+	SKIN,
+} from './skin';
+import { textOrigin } from './text';
+
+/** Family name the page registers Arimo-Regular.ttf under */
+export const FONT_FAMILY = 'Luanti Arimo';
+
+export interface RenderOptions {
+	/** What the form is drawn over (the 3D world in game) */
+	backdrop: string;
+	/** Per element index; default state when absent */
+	buttonState?: (index: number) => ButtonState;
+}
+
+/** draw2DRectangle: alpha-blended fill of r clipped to clip */
+function fill(
+	ctx: CanvasRenderingContext2D,
+	color: Color,
+	r: Rect,
+	clip?: Rect,
+) {
+	const c = clip ? intersect(r, clip) : r;
+	if (c.x2 <= c.x1 || c.y2 <= c.y1 || color.a === 0) return;
+	ctx.fillStyle = cssColor(color);
+	ctx.fillRect(c.x1, c.y1, c.x2 - c.x1, c.y2 - c.y1);
+}
+
+/** CGUISkin::drawColored3DButtonPaneStandard / ...Pressed */
+function buttonPane(
+	ctx: CanvasRenderingContext2D,
+	rect: Rect,
+	clip: Rect,
+	colors: Color[],
+	pressed: boolean,
+) {
+	const [darkShadow, shadow, face, highLight] = colors;
+	const r = { ...rect };
+	fill(ctx, pressed ? highLight : darkShadow, r, clip);
+	r.x2 -= 1;
+	r.y2 -= 1;
+	fill(ctx, pressed ? darkShadow : highLight, r, clip);
+	r.x1 += 1;
+	r.y1 += 1;
+	fill(ctx, shadow, r, clip);
+	if (pressed) {
+		r.x1 += 1;
+		r.y1 += 1;
+	} else {
+		r.x2 -= 1;
+		r.y2 -= 1;
+	}
+	fill(ctx, face, r, clip);
+}
+
+/** StaticText::draw, then CGUITTFont::draw with the 1px shadow */
+function drawTextBlock(
+	ctx: CanvasRenderingContext2D,
+	font: FontMetrics,
+	block: TextBlock,
+	color: Color,
+) {
+	if (!block.text) return;
+	const { x, y } = textOrigin(
+		font,
+		block.text,
+		block.rect,
+		block.halign,
+		block.valign,
+	);
+	drawGlyphs(ctx, font, block.text, x, y, block.clip, color);
+}
+
+function drawGlyphs(
+	ctx: CanvasRenderingContext2D,
+	font: FontMetrics,
+	text: string,
+	x: number,
+	y: number,
+	clip: Rect,
+	color: Color,
+) {
+	if (clip.x2 <= clip.x1 || clip.y2 <= clip.y1) return;
+	const glyphs = placeGlyphs(font, text, x, y, clip);
+	if (glyphs.length === 0) return;
+	ctx.save();
+	ctx.beginPath();
+	ctx.rect(clip.x1, clip.y1, clip.x2 - clip.x1, clip.y2 - clip.y1);
+	ctx.clip();
+	ctx.font = `${font.size}px "${FONT_FAMILY}"`;
+	ctx.textBaseline = 'alphabetic';
+	ctx.textAlign = 'left';
+	ctx.fontKerning = 'none';
+	const shadowAlpha = Math.min(
+		255,
+		Math.max(0, Math.round((FONT_SHADOW_ALPHA * color.a) / 255)),
+	);
+	if (FONT_SHADOW_OFFSET && shadowAlpha > 0) {
+		ctx.fillStyle = cssColor({ r: 0, g: 0, b: 0, a: shadowAlpha });
+		for (const g of glyphs) {
+			ctx.fillText(
+				g.ch,
+				g.x + FONT_SHADOW_OFFSET,
+				g.y + font.ascender + FONT_SHADOW_OFFSET,
+			);
+		}
+	}
+	ctx.fillStyle = cssColor(color);
+	for (const g of glyphs) ctx.fillText(g.ch, g.x, g.y + font.ascender);
+	ctx.restore();
+}
+
+function drawButton(
+	ctx: CanvasRenderingContext2D,
+	font: FontMetrics,
+	b: ButtonLayout,
+	state: ButtonState,
+) {
+	const pressed = state === 'pressed';
+	buttonPane(ctx, b.rect, b.clip, buttonColors(state), pressed);
+	// The label is a child StaticText filling the button, moved by the 1px press offset
+	const o = pressed ? 1 : 0;
+	const textRect = {
+		x1: b.rect.x1 + o,
+		y1: b.rect.y1 + o,
+		x2: b.rect.x2 + o,
+		y2: b.rect.y2 + o,
+	};
+	const block: TextBlock = {
+		rect: textRect,
+		clip: intersect(textRect, b.clip),
+		text: b.element.label,
+		halign: 'center',
+		valign: 'center',
+	};
+	drawTextBlock(ctx, font, block, SKIN.BUTTON_TEXT);
+}
+
+function drawLabel(
+	ctx: CanvasRenderingContext2D,
+	font: FontMetrics,
+	l: LabelLayout,
+) {
+	for (const block of l.blocks) drawTextBlock(ctx, font, block, LABEL_TEXT);
+}
+
+export function renderFormspec(
+	ctx: CanvasRenderingContext2D,
+	layout: Layout,
+	options: RenderOptions,
+) {
+	const { width, height } = layout.screen;
+	const screen = { x1: 0, y1: 0, x2: width, y2: height };
+	ctx.fillStyle = options.backdrop;
+	ctx.fillRect(0, 0, width, height);
+	if (layout.fullscreenBg) fill(ctx, layout.fullscreenBg, screen);
+	if (layout.formBg) fill(ctx, layout.formBg, layout.form, screen);
+
+	for (const i of layout.drawOrder) {
+		const el = layout.elements[i];
+		if (el?.kind === 'button')
+			drawButton(ctx, layout.font, el, options.buttonState?.(i) ?? 'default');
+		else if (el?.kind === 'label') drawLabel(ctx, layout.font, el);
+	}
+}

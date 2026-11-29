@@ -1,0 +1,78 @@
+// Formspec elements -> string, header elements in the only order the engine accepts.
+import type { Element, Formspec, Header, HeaderKey, Vec2 } from './parse';
+import { formspecEscape } from './tokenize';
+
+export function formatNumber(n: number): string {
+	const s = String(Math.round(n * 10000) / 10000);
+	return s === '-0' ? '0' : s;
+}
+
+function vec(v: Vec2): string {
+	return `${formatNumber(v.x)},${formatNumber(v.y)}`;
+}
+
+export function serializeElement(el: Element): string {
+	switch (el.type) {
+		case 'button':
+		case 'button_exit':
+			return `${el.type}[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.name};${formspecEscape(el.label)}]`;
+		case 'label': {
+			const geom =
+				el.w !== undefined && el.h !== undefined
+					? `${formatNumber(el.w)},${formatNumber(el.h)};`
+					: '';
+			return `label[${formatNumber(el.x)},${formatNumber(el.y)};${geom}${formspecEscape(el.text)}]`;
+		}
+		case 'bgcolor': {
+			const args = [el.color, el.fullscreen, el.fbgcolor];
+			while (args.length > 1 && args[args.length - 1] === undefined) args.pop();
+			return `bgcolor[${args.map((a) => a ?? '').join(';')}]`;
+		}
+		case 'raw':
+			return `${el.name}[${el.body}]`;
+	}
+}
+
+/** One header element, or null when the header leaves it at its default */
+export function serializeHeaderElement(
+	key: HeaderKey,
+	header: Header,
+): string | null {
+	switch (key) {
+		case 'version':
+			return header.version !== 1
+				? `formspec_version[${header.version}]`
+				: null;
+		case 'size': {
+			if (!header.size) return null;
+			const { w, h, fixed } = header.size;
+			return `size[${formatNumber(w)},${formatNumber(h)}${fixed ? ',true' : ''}]`;
+		}
+		default: {
+			const v = header[key];
+			return v ? `${key}[${vec(v)}]` : null;
+		}
+	}
+}
+
+const HEADER_KEYS: HeaderKey[] = [
+	'version',
+	'size',
+	'position',
+	'anchor',
+	'padding',
+];
+
+/** One element per line; the engine trims whitespace around element names */
+export function serializeFormspec({ header, elements }: Formspec): string {
+	const lines: string[] = [];
+	for (const key of HEADER_KEYS) {
+		const line = serializeHeaderElement(key, header);
+		if (line) lines.push(line);
+	}
+	if (header.noPrepend) lines.push('no_prepend[]');
+	if (header.realCoordinates !== undefined)
+		lines.push(`real_coordinates[${header.realCoordinates}]`);
+	for (const el of elements) lines.push(serializeElement(el));
+	return lines.join('\n');
+}

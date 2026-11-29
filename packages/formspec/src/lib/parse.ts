@@ -1,0 +1,450 @@
+// Formspec string -> elements, following GUIFormSpecMenu::regenerateGui and the parse* functions.
+import {
+	atof,
+	isNumber,
+	isYes,
+	splitEscaped,
+	trim,
+	unescapeString,
+} from './tokenize';
+
+/** formspec_version the engine knows; newer forms may carry extra element args */
+export const FORMSPEC_API_VERSION = 12;
+
+export interface Vec2 {
+	x: number;
+	y: number;
+}
+
+export interface Header {
+	/** formspec_version[], 1 when absent */
+	version: number;
+	size?: { w: number; h: number; fixed: boolean };
+	position?: Vec2;
+	anchor?: Vec2;
+	padding?: Vec2;
+	noPrepend: boolean;
+	/** Explicit real_coordinates[] in the header */
+	realCoordinates?: boolean;
+}
+
+export interface ButtonElement {
+	type: 'button' | 'button_exit';
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	name: string;
+	/** Unescaped display text */
+	label: string;
+}
+
+export interface BgcolorElement {
+	type: 'bgcolor';
+	/** Raw args; undefined when omitted */
+	color?: string;
+	fullscreen?: string;
+	fbgcolor?: string;
+}
+
+/** label[X,Y;text], or the area form label[X,Y;W,H;text] when w and h are set */
+export interface LabelElement {
+	type: 'label';
+	x: number;
+	y: number;
+	w?: number;
+	h?: number;
+	/** Unescaped text */
+	text: string;
+}
+
+/** Anything the preview does not model, kept verbatim for serializing */
+export interface RawElement {
+	type: 'raw';
+	name: string;
+	body: string;
+}
+
+export type Element =
+	| ButtonElement
+	| LabelElement
+	| BgcolorElement
+	| RawElement;
+
+export interface Formspec {
+	header: Header;
+	elements: Element[];
+}
+
+export interface Diagnostic {
+	level: 'error' | 'warning' | 'info';
+	message: string;
+	/** Source offsets of the element string the diagnostic is about */
+	start: number;
+	end: number;
+}
+
+export type HeaderKey = 'version' | 'size' | 'position' | 'anchor' | 'padding';
+
+export interface ParseResult {
+	formspec: Formspec;
+	diagnostics: Diagnostic[];
+	/** Source range of each entry in formspec.elements */
+	ranges: { start: number; end: number }[];
+	/** Source range of the header element that set each header value (the last one when repeated) */
+	headerRanges: Partial<Record<HeaderKey, { start: number; end: number }>>;
+	/** Where the header ends and body elements start */
+	headerEnd: number;
+}
+
+/** Element names in GUIFormSpecMenu::element_parsers */
+const ENGINE_ELEMENTS = new Set(
+	(
+		'container container_end list listring checkbox image animated_image item_image button button_exit ' +
+		'button_url button_url_exit button_key background background9 tableoptions tablecolumns table textlist ' +
+		'dropdown field_enter_after_edit field_close_on_enter pwdfield field textarea hypertext label vertlabel ' +
+		'item_image_button image_button image_button_exit tabheader box bgcolor listcolors listimages tooltip ' +
+		'hypertip scrollbar real_coordinates style style_type scrollbaroptions scroll_container ' +
+		'scroll_container_end set_focus model allow_close'
+	).split(' '),
+);
+
+/** Elements the preview models; failed ones are kept raw but already reported */
+const SUPPORTED = new Set(['button', 'button_exit', 'label', 'bgcolor']);
+
+const HEADER_ELEMENTS = new Set([
+	'size',
+	'invsize',
+	'position',
+	'anchor',
+	'padding',
+	'no_prepend',
+]);
+
+interface Piece {
+	text: string;
+	start: number;
+	end: number;
+}
+
+class Parser {
+	readonly diagnostics: Diagnostic[] = [];
+	readonly elements: Element[] = [];
+	readonly ranges: { start: number; end: number }[] = [];
+	readonly header: Header = { version: 1, noPrepend: false };
+	private piece: Piece = { text: '', start: 0, end: 0 };
+
+	report(level: Diagnostic['level'], message: string) {
+		this.diagnostics.push({
+			level,
+			message,
+			start: this.piece.start,
+			end: this.piece.end,
+		});
+	}
+
+	at(piece: Piece) {
+		this.piece = piece;
+	}
+
+	/** precheckElement() */
+	args(name: string, body: string, min: number, max: number): string[] | null {
+		const parts = splitEscaped(body, ';');
+		if (
+			parts.length >= min &&
+			(parts.length <= max || this.header.version > FORMSPEC_API_VERSION)
+		)
+			return parts;
+		const want = min === max ? `${min}` : `${min} to ${max}`;
+		this.report(
+			'error',
+			`${name}: expected ${want} arguments separated by ';', got ${parts.length}; skipped`,
+		);
+		return null;
+	}
+
+	vec2(name: string, what: string, text: string): Vec2 | null {
+		const v = splitEscaped(text, ',');
+		if (v.length !== 2) {
+			this.report(
+				'error',
+				`${name}: invalid ${what} "${text}", expected X,Y; skipped`,
+			);
+			return null;
+		}
+		return { x: atof(v[0]), y: atof(v[1]) };
+	}
+
+	push(el: Element) {
+		this.elements.push(el);
+		this.ranges.push({ start: this.piece.start, end: this.piece.end });
+	}
+
+	raw(name: string, body: string) {
+		this.push({ type: 'raw', name, body });
+	}
+}
+
+/** Splits on ']' and keeps each piece's source offsets (escapes are kept, so lengths match) */
+function pieces(src: string): Piece[] {
+	const out: Piece[] = [];
+	let start = 0;
+	for (const text of splitEscaped(src, ']')) {
+		const end = start + text.length;
+		out.push({ text, start, end: Math.min(end + 1, src.length) });
+		start = end + 1;
+	}
+	return out;
+}
+
+/** split(element, '[') with the type trimmed, as the *Direct() header parsers do */
+function headerParts(text: string): { type: string; parts: string[] } {
+	const parts = splitEscaped(text, '[');
+	return { type: trim(parts[0]), parts };
+}
+
+function parseSize(p: Parser, description: string) {
+	// parseSize splits on ',' only, so a ';' ends the second number
+	const parts = splitEscaped(description, ',');
+	if (
+		parts.length === 2 ||
+		parts.length === 3 ||
+		(parts.length > 3 && p.header.version > FORMSPEC_API_VERSION)
+	) {
+		const h = parts[1].includes(';')
+			? parts[1].slice(0, parts[1].indexOf(';'))
+			: parts[1];
+		p.header.size = {
+			w: Math.max(0, atof(parts[0])),
+			h: Math.max(0, atof(h)),
+			fixed: parts.length === 3 && parts[2] === 'true',
+		};
+		return;
+	}
+	p.report(
+		'error',
+		`size: expected W,H or W,H,fixed, got ${parts.length} values; skipped`,
+	);
+}
+
+function parseVec2Header(
+	p: Parser,
+	name: 'position' | 'anchor' | 'padding',
+	description: string,
+) {
+	const args = p.args(name, description, 1, 1);
+	if (!args) return;
+	const v = p.vec2(name, 'value', args[0]);
+	if (v) p.header[name] = v;
+}
+
+function parseButton(
+	p: Parser,
+	type: ButtonElement['type'],
+	body: string,
+): boolean {
+	const args = p.args(type, body, 4, 4);
+	if (!args) return false;
+	const pos = p.vec2(type, 'position', args[0]);
+	if (!pos) return false;
+	const geom = p.vec2(type, 'size', args[1]);
+	if (!geom) return false;
+	if (!p.header.size)
+		p.report('warning', `${type}: used without a size[] element`);
+	p.push({
+		type,
+		x: pos.x,
+		y: pos.y,
+		w: geom.x,
+		h: geom.y,
+		name: args[2],
+		label: unescapeString(args[3]),
+	});
+	return true;
+}
+
+function parseLabel(p: Parser, body: string): boolean {
+	const args = p.args('label', body, 2, 3);
+	if (!args) return false;
+	const pos = p.vec2('label', 'position', args[0]);
+	if (!pos) return false;
+	if (!p.header.size)
+		p.report('warning', 'label: used without a size[] element');
+	if (args.length === 3) {
+		const geom = p.vec2('label', 'size', args[1]);
+		if (!geom) return false;
+		p.push({
+			type: 'label',
+			x: pos.x,
+			y: pos.y,
+			w: geom.x,
+			h: geom.y,
+			text: unescapeString(args[2]),
+		});
+	} else {
+		p.push({
+			type: 'label',
+			x: pos.x,
+			y: pos.y,
+			text: unescapeString(args[1]),
+		});
+	}
+	return true;
+}
+
+function parseBgcolor(p: Parser, body: string): boolean {
+	const args = p.args('bgcolor', body, 1, 3);
+	if (!args) return false;
+	if (args.length > 2 && p.header.version < 3) {
+		p.report(
+			'error',
+			'bgcolor: the third argument needs formspec_version 3 or later; skipped',
+		);
+		return false;
+	}
+	const el: BgcolorElement = { type: 'bgcolor' };
+	if (args.length >= 1) el.color = args[0];
+	if (args.length >= 2) el.fullscreen = args[1];
+	if (args.length >= 3) el.fbgcolor = args[2];
+	p.push(el);
+	return true;
+}
+
+/** parseVersionDirect(): note the number is not trimmed */
+function versionOf(text: string): number | null {
+	if (!text) return null;
+	const parts = splitEscaped(text, '[');
+	if (
+		parts.length < 2 ||
+		trim(parts[0]) !== 'formspec_version' ||
+		!isNumber(parts[1])
+	)
+		return null;
+	return Number.parseInt(parts[1], 10);
+}
+
+function parseBodyElement(p: Parser, text: string) {
+	if (!text) return;
+	if (versionOf(text) !== null) {
+		p.report(
+			'warning',
+			'formspec_version[] should be the first element; the preview ignores this one',
+		);
+		p.raw('formspec_version', text.slice(text.indexOf('[') + 1));
+		return;
+	}
+	const bracket = text.indexOf('[');
+	if (bracket === -1) {
+		if (trim(text))
+			p.report('warning', `ignored text without '[': "${trim(text)}"`);
+		return;
+	}
+	const name = trim(text.slice(0, bracket));
+	const body = text.slice(bracket + 1);
+
+	let handled = false;
+	if (name === 'button' || name === 'button_exit')
+		handled = parseButton(p, name, body);
+	else if (name === 'label') handled = parseLabel(p, body);
+	else if (name === 'bgcolor') handled = parseBgcolor(p, body);
+	if (handled) return;
+
+	if (HEADER_ELEMENTS.has(name)) {
+		p.report(
+			'warning',
+			`${name}[] is ignored here: header elements must come first, in the order size, position, anchor, padding, no_prepend, real_coordinates`,
+		);
+	} else if (name === 'real_coordinates') {
+		if (!isYes(body))
+			p.report(
+				'warning',
+				'real_coordinates[false] is not supported; the preview uses real coordinates',
+			);
+	} else if (!ENGINE_ELEMENTS.has(name)) {
+		p.report('warning', `unknown element "${name}" is ignored by the engine`);
+	} else if (!SUPPORTED.has(name)) {
+		p.report('info', `${name}[] is not shown in the preview yet`);
+	}
+	p.raw(name, body);
+}
+
+export function parseFormspec(src: string): ParseResult {
+	const p = new Parser();
+	const list = pieces(src);
+	let i = 0;
+	const headerRanges: ParseResult['headerRanges'] = {};
+	const range = ({ start, end }: Piece) => ({ start, end });
+
+	if (list.length > 0) {
+		const version = versionOf(list[0].text);
+		if (version !== null) {
+			p.header.version = version;
+			headerRanges.version = range(list[0]);
+			i++;
+		}
+	}
+
+	// The engine reads these header elements in this order only; the first mismatch ends each step
+	for (; i < list.length; i++) {
+		p.at(list[i]);
+		const { type, parts } = headerParts(list[i].text);
+		if (
+			!list[i].text ||
+			parts.length < 2 ||
+			(type !== 'size' && type !== 'invsize')
+		)
+			break;
+		if (type === 'invsize')
+			p.report('warning', 'invsize[] is deprecated, use size[]');
+		parseSize(p, trim(parts[1]));
+		headerRanges.size = range(list[i]);
+	}
+	for (const name of ['position', 'anchor', 'padding'] as const) {
+		for (; i < list.length; i++) {
+			p.at(list[i]);
+			const { type, parts } = headerParts(list[i].text);
+			if (!list[i].text || parts.length !== 2 || type !== name) break;
+			parseVec2Header(p, name, trim(parts[1]));
+			headerRanges[name] = range(list[i]);
+		}
+	}
+	for (; i < list.length; i++) {
+		if (!list[i].text || headerParts(list[i].text).type !== 'no_prepend') break;
+		p.header.noPrepend = true;
+	}
+	for (; i < list.length; i++) {
+		p.at(list[i]);
+		const { type, parts } = headerParts(list[i].text);
+		if (type !== 'real_coordinates' || parts.length !== 2) break;
+		p.header.realCoordinates = isYes(trim(parts[1]));
+	}
+
+	const headerEnd = i > 0 ? list[i - 1].end : 0;
+	const rc = p.header.realCoordinates ?? p.header.version >= 2;
+	if (p.header.version < 2) {
+		p.at({ text: '', start: 0, end: 0 });
+		p.report(
+			'warning',
+			'formspec_version 2 or later is expected; the preview uses real coordinates',
+		);
+	} else if (!rc) {
+		p.at({ text: '', start: 0, end: 0 });
+		p.report(
+			'warning',
+			'real_coordinates[false] is not supported; the preview uses real coordinates',
+		);
+	}
+
+	for (; i < list.length; i++) {
+		p.at(list[i]);
+		parseBodyElement(p, list[i].text);
+	}
+
+	return {
+		formspec: { header: p.header, elements: p.elements },
+		diagnostics: p.diagnostics,
+		ranges: p.ranges,
+		headerRanges,
+		headerEnd,
+	};
+}

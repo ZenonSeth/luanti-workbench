@@ -1,0 +1,1473 @@
+---
+import AppWindow from '@lucide/astro/icons/app-window';
+import Boxes from '@lucide/astro/icons/boxes';
+import ChevronDown from '@lucide/astro/icons/chevron-down';
+import ChevronUp from '@lucide/astro/icons/chevron-up';
+import Code from '@lucide/astro/icons/code';
+import Monitor from '@lucide/astro/icons/monitor';
+import Plus from '@lucide/astro/icons/plus';
+import ThemeSwitcher from '@workbench/ui/ThemeSwitcher.astro';
+import ToolLayout from '@workbench/ui/ToolLayout.astro';
+import { ELEMENT_DEFAULTS } from './lib/edit';
+
+const mobileTabs = [
+	{ id: 'form', label: 'Form', icon: AppWindow },
+	{ id: 'window', label: 'Window', icon: Monitor },
+	{ id: 'elements', label: 'Elements', icon: Boxes },
+	{ id: 'source', label: 'Source', icon: Code },
+];
+
+const screenPresets = [
+	[1280, 800],
+	[1280, 720],
+	[1366, 768],
+	[1920, 1080],
+	[2560, 1440],
+	[1024, 600],
+	[800, 600],
+];
+
+const vecHeaders = [
+	{ key: 'position', label: 'position[]', placeholder: '0.5' },
+	{ key: 'anchor', label: 'anchor[]', placeholder: '0.5' },
+	{ key: 'padding', label: 'padding[]', placeholder: '0.05' },
+];
+
+const SAMPLE = [
+	'formspec_version[6]',
+	'size[8,6]',
+	'button[0.5,0.5;3,0.8;play;Play]',
+	'button[4.5,0.5;3,0.8;settings;Settings]',
+	'button[0.5,1.6;7,1;wide;A wide button]',
+	'button[0.5,3;1,1;small;X]',
+	'button[2,3;2.5,1;long;A label too long to fit]',
+	'label[5,3.5;Labels: Y is the\nmiddle of line one]',
+	'button_exit[0.5,4.7;7,0.8;quit;Quit]',
+].join('\n');
+---
+
+<ToolLayout
+	title="Formspec Editor"
+	subtitle="Preview formspecs as the Luanti client draws them."
+	breadcrumbs={[{ label: 'Formspecs' }, { label: 'Editor' }]}
+	mobileTabs={mobileTabs}
+	leftTitle="Form and window"
+	rightTitle="Elements and source"
+	helpTitle="Formspec Preview Help"
+>
+	<!-- Center Preview -->
+	<div slot="stage" id="preview-frame" class="bg-base-200 relative h-full w-full overflow-hidden">
+		<div id="preview" class="absolute inset-0 flex items-center justify-center overflow-hidden">
+			<canvas id="canvas" class="shadow-lg" width="1280" height="800"></canvas>
+		</div>
+		<div
+			id="stats"
+			class="bg-base-100/80 rounded-field pointer-events-none absolute top-2 left-2 px-2 py-1 font-mono text-xs whitespace-pre"
+		>
+		</div>
+		<div class="absolute top-2 right-2 flex items-center gap-2">
+			<label class="bg-base-100/80 rounded-field flex items-center gap-2 px-2 py-1 text-xs">
+				<input id="edit-mode" type="checkbox" class="toggle toggle-xs" checked />
+				Edit
+			</label>
+			<label class="bg-base-100/80 rounded-field flex items-center gap-2 px-2 py-1 text-xs">
+				<input id="actual-size" type="checkbox" class="toggle toggle-xs" />
+				1:1 pixels
+			</label>
+			<ThemeSwitcher compact />
+		</div>
+	</div>
+
+	<!-- Center Help Overlay Content -->
+	<div slot="help" class="flex flex-col gap-4 text-xs">
+		<div>
+			<h3 class="mb-1 text-sm font-semibold">What is shown</h3>
+			<p class="text-base-content/75">
+				The preview follows the engine's own layout math (form size, imgsize, element rects) and its default skin,
+				for formspec_version 2 and later. Text uses Arimo with the engine's FreeType glyph widths, so text positions
+				match the game; glyph shapes may differ slightly.
+			</p>
+		</div>
+		<div>
+			<h3 class="mb-1 text-sm font-semibold">Form and Window</h3>
+			<p class="text-base-content/75">
+				The Form tab edits the form's header elements and <code>bgcolor[]</code> in the source: a change is written
+				when you leave the field or press Enter, and clearing a group removes its element. The fullscreen colour and
+				opacity there are client settings, used when <code>bgcolor[]</code> turns the fullscreen background on
+				without a colour of its own.
+			</p>
+			<p class="text-base-content/75 mt-1">
+				The Window tab sets the client: element sizes depend on the window size, <code>gui_scaling</code> and the
+				display density (monitor DPI / 96 × <code>display_density_factor</code>). In game,
+				<code>core.get_player_window_information()</code> reports <code>real_gui_scaling</code>, which is gui_scaling ×
+				density.
+			</p>
+		</div>
+		<div>
+			<h3 class="mb-1 text-sm font-semibold">Supported so far</h3>
+			<p class="text-base-content/75">
+				<code>size</code>, <code>position</code>, <code>anchor</code>, <code>padding</code>, <code>bgcolor</code>,
+				<code>button</code>, <code>button_exit</code> and <code>label</code>. Other elements are listed under the
+				source as not shown yet. Before formspec_version 3 the engine draws all labels after the other elements.
+			</p>
+		</div>
+		<div>
+			<h3 class="mb-1 text-sm font-semibold">Buttons</h3>
+			<p class="text-base-content/75">
+				Buttons react to the mouse on the preview as in game: they light up while hovered and darken while
+				pressed. Where buttons overlap, the topmost one takes the pointer. Labels never do, as in the engine, so a
+				button stays hoverable under a label drawn over it. This is how the preview behaves with Edit turned off.
+			</p>
+		</div>
+		<div>
+			<h3 class="mb-1 text-sm font-semibold">Editing</h3>
+			<p class="text-base-content/75">
+				With Edit on, click an element to select it (its text is marked in the source), drag it to move it, or drag the
+				chevron handles on a sized element to resize it. Labels are grabbed by their text, area labels by their area.
+				Positions and sizes snap to 0.1 units, or 0.01 with Alt held, and Ctrl+Z in the source undoes a whole drag.
+			</p>
+		</div>
+	</div>
+
+	<!-- Left Panel: Form and Window -->
+	<div slot="left-panel" class="flex min-w-0 flex-col gap-3">
+		<div role="tablist" class="tabs tabs-box hidden lg:grid lg:grid-cols-2">
+			<button type="button" role="tab" class="tab tab-active gap-2" data-panel="form" aria-selected="true">
+				<AppWindow size={16} aria-hidden="true" /> Form
+			</button>
+			<button type="button" role="tab" class="tab gap-2" data-panel="window" aria-selected="false">
+				<Monitor size={16} aria-hidden="true" /> Window
+			</button>
+		</div>
+
+		<form id="settings" class="contents" autocomplete="off">
+			<!-- Form ----------------------------------------------------------------------->
+			<section id="form-panel" data-sheet-section="form" class="flex flex-col gap-3">
+				<fieldset class="fieldset bg-base-200 rounded-box p-3.5">
+					<legend class="fieldset-legend">Header</legend>
+					<label class="flex flex-col gap-1">
+						<span class="label text-xs">formspec_version[]</span>
+						<input
+							name="fsVersion"
+							data-header="version"
+							type="number"
+							min="1"
+							step="1"
+							placeholder="1"
+							class="input input-sm"
+						/>
+					</label>
+					<div class="grid grid-cols-2 gap-2">
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">size[] W</span>
+							<input name="fsSizeW" data-header="size" type="number" min="0" step="any" class="input input-sm" />
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">H</span>
+							<input name="fsSizeH" data-header="size" type="number" min="0" step="any" class="input input-sm" />
+						</label>
+					</div>
+					<label class="label mt-1 cursor-pointer gap-2 text-xs">
+						<input name="fsSizeFixed" data-header="size" type="checkbox" class="checkbox checkbox-xs" />
+						Fixed size (laid out on 800 × 600)
+					</label>
+				</fieldset>
+
+				<fieldset class="fieldset bg-base-200 rounded-box p-3.5">
+					<legend class="fieldset-legend">Placement</legend>
+					{
+						vecHeaders.map(({ key, label, placeholder }) => (
+							<div class="grid grid-cols-2 gap-2">
+								<label class="flex flex-col gap-1">
+									<span class="label text-xs">{label} X</span>
+									<input
+										name={`fs_${key}_x`}
+										data-header={key}
+										type="number"
+										step="any"
+										placeholder={placeholder}
+										class="input input-sm"
+									/>
+								</label>
+								<label class="flex flex-col gap-1">
+									<span class="label text-xs">Y</span>
+									<input
+										name={`fs_${key}_y`}
+										data-header={key}
+										type="number"
+										step="any"
+										placeholder={placeholder}
+										class="input input-sm"
+									/>
+								</label>
+							</div>
+						))
+					}
+				</fieldset>
+
+				<fieldset class="fieldset bg-base-200 rounded-box p-3.5">
+					<legend class="fieldset-legend">bgcolor[]</legend>
+					<label class="flex flex-col gap-1">
+						<span class="label text-xs">Form colour</span>
+						<input
+							name="fsBgColor"
+							data-header="bgcolor"
+							type="text"
+							spellcheck="false"
+							placeholder="#0000008C"
+							class="input input-sm font-mono"
+						/>
+					</label>
+					<label class="flex flex-col gap-1">
+						<span class="label text-xs">Fullscreen</span>
+						<select name="fsBgFullscreen" data-header="bgcolor" class="select select-sm">
+							<option value="">(not set: false)</option>
+							<option value="false">false</option>
+							<option value="true">true</option>
+							<option value="both">both</option>
+							<option value="neither">neither</option>
+						</select>
+					</label>
+					<label class="flex flex-col gap-1">
+						<span class="label text-xs">Fullscreen colour</span>
+						<input
+							name="fsBgFullscreenColor"
+							data-header="bgcolor"
+							type="text"
+							spellcheck="false"
+							placeholder="client setting"
+							class="input input-sm font-mono"
+						/>
+					</label>
+				</fieldset>
+			</section>
+
+			<!-- Window --------------------------------------------------------------------->
+			<section id="window-panel" data-sheet-section="window" class="hidden flex-col gap-3">
+				<fieldset class="fieldset bg-base-200 rounded-box p-3.5">
+					<legend class="fieldset-legend">Window</legend>
+					<label class="flex flex-col gap-1">
+						<span class="label text-xs">Size</span>
+						<select name="preset" class="select select-sm">
+							{
+								screenPresets.map(([w, h]) => (
+									<option value={`${w}x${h}`}>
+										{w} × {h}
+									</option>
+								))
+							}
+							<option value="custom">Custom</option>
+						</select>
+					</label>
+					<div class="grid grid-cols-2 gap-2">
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Width</span>
+							<input name="width" type="number" min="200" max="7680" step="1" value="1280" class="input input-sm" />
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Height</span>
+							<input name="height" type="number" min="200" max="4320" step="1" value="800" class="input input-sm" />
+						</label>
+					</div>
+				</fieldset>
+
+				<fieldset class="fieldset bg-base-200 rounded-box p-3.5">
+					<legend class="fieldset-legend">Scaling</legend>
+					<div class="grid grid-cols-2 gap-2">
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">gui_scaling</span>
+							<input name="guiScaling" type="number" min="0.5" max="42" step="0.05" value="1" class="input input-sm" />
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Display density</span>
+							<input name="density" type="number" min="0.5" max="4" step="0.05" value="1" class="input input-sm" />
+						</label>
+					</div>
+				</fieldset>
+
+				<fieldset class="fieldset bg-base-200 rounded-box p-3.5">
+					<legend class="fieldset-legend">Fullscreen background (client)</legend>
+					<div class="grid grid-cols-2 gap-2">
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Color</span>
+							<input name="fullscreenColor" type="color" value="#000000" class="input input-sm w-full p-1" />
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Opacity</span>
+							<input name="fullscreenOpacity" type="number" min="0" max="255" step="1" value="140" class="input input-sm" />
+						</label>
+					</div>
+					<p class="label text-xs whitespace-normal">
+						formspec_fullscreen_bg_color and _opacity: used when bgcolor[] turns the fullscreen background on without a
+						colour of its own.
+					</p>
+				</fieldset>
+
+				<fieldset class="fieldset bg-base-200 rounded-box p-3.5">
+					<legend class="fieldset-legend">Preview</legend>
+					<label class="flex flex-col gap-1">
+						<span class="label text-xs">Behind the form</span>
+						<select name="backdrop" class="select select-sm">
+							<option value="#6e8fb5">Sky</option>
+							<option value="#4a4a4a">Gray</option>
+							<option value="#000000">Black</option>
+						</select>
+					</label>
+				</fieldset>
+			</section>
+		</form>
+	</div>
+
+	<!-- Right Panel: Elements and Source -->
+	<div slot="right-panel" class="flex min-w-0 flex-col gap-3">
+		<div role="tablist" class="tabs tabs-box hidden lg:grid lg:grid-cols-2">
+			<button type="button" role="tab" class="tab tab-active gap-2" data-right-panel="elements" aria-selected="true">
+				<Boxes size={16} aria-hidden="true" /> Elements
+			</button>
+			<button type="button" role="tab" class="tab gap-2" data-right-panel="source" aria-selected="false">
+				<Code size={16} aria-hidden="true" /> Source
+			</button>
+		</div>
+
+		<!-- Elements ------------------------------------------------------------------->
+		<section id="elements-panel" data-sheet-section="elements" class="flex flex-col gap-3">
+			<fieldset class="fieldset bg-base-200 rounded-box p-3.5">
+				<legend class="fieldset-legend">Elements</legend>
+				<p id="elements-empty" class="text-base-content/60 text-xs">No elements in formspec.</p>
+				<ul id="elements-list" class="flex max-h-64 flex-col gap-1.5 overflow-y-auto empty:hidden"></ul>
+				<template id="element-row-tpl">
+					<li class="flex items-center gap-1">
+						<button
+							type="button"
+							data-select
+							class="btn btn-sm flex-1 justify-start gap-2 overflow-hidden text-sm font-normal"
+						>
+							<span data-el-type class="badge badge-sm shrink-0 font-mono"></span>
+							<span data-el-summary class="truncate"></span>
+						</button>
+						<button
+							type="button"
+							data-move="-1"
+							class="btn btn-ghost btn-sm btn-square"
+							title="Move up"
+							aria-label="Move up"
+						>
+							<ChevronUp size={16} aria-hidden="true" />
+						</button>
+						<button
+							type="button"
+							data-move="1"
+							class="btn btn-ghost btn-sm btn-square"
+							title="Move down"
+							aria-label="Move down"
+						>
+							<ChevronDown size={16} aria-hidden="true" />
+						</button>
+					</li>
+				</template>
+				<details id="add-element-menu" class="dropdown mt-1 w-full">
+					<summary class="btn btn-sm btn-outline border-base-300 bg-base-100 w-full gap-1.5 font-normal">
+						<Plus size={16} aria-hidden="true" /> Add element
+					</summary>
+					<ul class="menu dropdown-content bg-base-100 rounded-box border-base-300 z-10 mt-1 w-full border p-1 shadow-lg">
+						{
+							ELEMENT_DEFAULTS.map((d) => (
+								<li>
+									<button type="button" data-add-element={d.key} class="font-mono text-sm">
+										{d.label}
+									</button>
+								</li>
+							))
+						}
+					</ul>
+				</details>
+			</fieldset>
+
+			<fieldset class="fieldset bg-base-200 rounded-box p-3.5">
+				<legend class="fieldset-legend">Properties</legend>
+				<p id="props-empty" class="text-base-content/60 text-xs">
+					Select an element in the list or preview to edit its properties.
+				</p>
+				<p id="props-raw" class="text-base-content/60 hidden text-xs"></p>
+				<form id="element-props" class="contents" autocomplete="off">
+					<div id="props-button" class="hidden flex-col gap-2">
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Type</span>
+							<select name="btnType" class="select select-sm font-mono">
+								<option value="button">button</option>
+								<option value="button_exit">button_exit</option>
+							</select>
+						</label>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">X</span>
+								<input name="btnX" type="number" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Y</span>
+								<input name="btnY" type="number" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">W</span>
+								<input name="btnW" type="number" min="0" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">H</span>
+								<input name="btnH" type="number" min="0" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Name</span>
+							<input name="btnName" type="text" spellcheck="false" class="input input-sm font-mono" />
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Label</span>
+							<input name="btnLabel" type="text" class="input input-sm" />
+						</label>
+					</div>
+
+					<div id="props-label" class="hidden flex-col gap-2">
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">X</span>
+								<input name="lblX" type="number" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Y</span>
+								<input name="lblY" type="number" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Area W</span>
+								<input name="lblW" type="number" min="0" step="any" placeholder="none" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Area H</span>
+								<input name="lblH" type="number" min="0" step="any" placeholder="none" class="input input-sm" />
+							</label>
+						</div>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Text</span>
+							<textarea name="lblText" rows="3" class="textarea textarea-sm w-full"></textarea>
+						</label>
+					</div>
+				</form>
+			</fieldset>
+		</section>
+
+		<!-- Source --------------------------------------------------------------------->
+		<section id="source-panel" data-sheet-section="source" class="hidden flex-col gap-3">
+			<label class="flex flex-col gap-1">
+				<span class="label text-xs">Formspec string</span>
+				<span class="code-field" id="source-field">
+					<span class="code-backdrop" aria-hidden="true"></span>
+					<textarea id="source" spellcheck="false" autocomplete="off" class="textarea textarea-sm w-full"
+						>{SAMPLE}</textarea
+					>
+				</span>
+			</label>
+			<ul id="diagnostics" class="flex flex-col gap-1 text-sm empty:hidden"></ul>
+		</section>
+	</div>
+</ToolLayout>
+
+<style is:global>
+	#preview[data-actual] {
+		align-items: flex-start;
+		justify-content: flex-start;
+		overflow: auto;
+	}
+	/* Keep the preview in the part of the stage the mobile sheet leaves visible */
+	@media (width < 64rem) {
+		#tool-workspace:not([data-sheet='full']) #preview {
+			bottom: var(--tool-sheet-h);
+		}
+	}
+	/* As in the L-system editor: a textarea over a backdrop that mirrors its text, so text can be
+	   marked. Both must lay text out identically. */
+	.code-field {
+		position: relative;
+		display: block;
+		background: var(--color-base-100);
+		border-radius: var(--radius-field);
+	}
+	.code-field > textarea,
+	.code-field > .code-backdrop {
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 0.8125rem;
+		line-height: 1.5;
+		letter-spacing: 0;
+		padding: 0.375rem 0.75rem;
+		border-width: 1px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		word-break: break-all;
+	}
+	.code-field > textarea {
+		position: relative;
+		z-index: 1;
+		background: transparent;
+		min-height: 16rem;
+		height: auto;
+		overflow: hidden;
+		resize: none;
+	}
+	.code-field > .code-backdrop {
+		position: absolute;
+		inset: 0;
+		overflow: hidden;
+		border-color: transparent;
+		color: transparent;
+		border-radius: inherit;
+	}
+	.code-backdrop .hl {
+		background: color-mix(in oklab, var(--color-primary) 22%, transparent);
+	}
+</style>
+
+<script>
+	import type { Color } from './lib/color';
+	import {
+		appendElementEdit,
+		type BoxGeom,
+		bgcolorEdit,
+		ELEMENT_DEFAULTS,
+		elementEdit,
+		elementRange,
+		geomRange,
+		headerEdit,
+		mapOffset,
+		moveElementEdit,
+		positionRange,
+		type ResizeSide,
+		resizeBox,
+		type SourceEdit,
+		snap,
+	} from './lib/edit';
+	import {
+		DEFAULT_ANCHOR,
+		DEFAULT_PADDING,
+		DEFAULT_POSITION,
+		editBox,
+		editElementAt,
+		elementAt,
+		type Layout,
+		layoutFormspec,
+		type Rect,
+		type Screen,
+	} from './lib/layout';
+	import {
+		type BgcolorElement,
+		type Diagnostic,
+		type Element as FormspecElement,
+		type Formspec,
+		type HeaderKey,
+		type ParseResult,
+		parseFormspec,
+	} from './lib/parse';
+	import { FONT_FAMILY, renderFormspec } from './lib/render';
+	import { formatNumber, serializeElement, serializeHeaderElement } from './lib/serialize';
+	import arimoUrl from './assets/Arimo-Regular.ttf?url';
+
+	const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector(sel) as T;
+	const source = $<HTMLTextAreaElement>('#source');
+	const sourceField = $('#source-field');
+	const backdrop = $('#source-field .code-backdrop');
+	const settings = $<HTMLFormElement>('#settings');
+	const canvas = $<HTMLCanvasElement>('#canvas');
+	const preview = $('#preview');
+	const stats = $('#stats');
+	const diagnosticsEl = $('#diagnostics');
+	const elementsList = $<HTMLUListElement>('#elements-list');
+	const elementsEmpty = $('#elements-empty');
+	const elementRowTpl = $<HTMLTemplateElement>('#element-row-tpl');
+	const addElementMenu = $<HTMLDetailsElement>('#add-element-menu');
+	const elementProps = $<HTMLFormElement>('#element-props');
+	const propsEmpty = $('#props-empty');
+	const propsRaw = $('#props-raw');
+	const propsButton = $('#props-button');
+	const propsLabel = $('#props-label');
+	const actualSize = $<HTMLInputElement>('#actual-size');
+	const editMode = $<HTMLInputElement>('#edit-mode');
+	const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+
+	const field = (name: string) =>
+		settings.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
+	const propField = (name: string) =>
+		elementProps.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+	const measureCtx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
+	const measure = (ch: string, size: number) => {
+		measureCtx.font = `${size}px "${FONT_FAMILY}"`;
+		return measureCtx.measureText(ch).width;
+	};
+
+	function num(name: string, fallback: number, min: number, max: number): number {
+		const v = Number.parseFloat(field(name).value);
+		return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+	}
+
+	function readScreen(): Screen {
+		return {
+			width: Math.round(num('width', 1280, 200, 7680)),
+			height: Math.round(num('height', 800, 200, 4320)),
+			guiScaling: num('guiScaling', 1, 0.5, 42),
+			density: num('density', 1, 0.5, 4),
+		};
+	}
+
+	function readFullscreenBg(): Color {
+		const hex = field('fullscreenColor').value;
+		const c = (at: number) => Number.parseInt(hex.slice(at, at + 2), 16) || 0;
+		return { r: c(1), g: c(3), b: c(5), a: Math.round(num('fullscreenOpacity', 140, 0, 255)) };
+	}
+
+	function renderDiagnostics(list: Diagnostic[]) {
+		diagnosticsEl.replaceChildren(
+			...list.map(({ level, message }) => {
+				const li = document.createElement('li');
+				const kind = level === 'error' ? 'alert-error' : level === 'warning' ? 'alert-warning' : 'alert-info';
+				li.className = `alert alert-soft py-1 text-xs ${kind}`;
+				li.textContent = message;
+				return li;
+			}),
+		);
+	}
+
+	function fit() {
+		const actual = actualSize.checked;
+		preview.toggleAttribute('data-actual', actual);
+		if (actual) {
+			canvas.style.width = `${canvas.width / devicePixelRatio}px`;
+			canvas.style.height = `${canvas.height / devicePixelRatio}px`;
+			return;
+		}
+		const pad = 16;
+		const scale = Math.min(
+			(preview.clientWidth - pad) / canvas.width,
+			(preview.clientHeight - pad) / canvas.height,
+			1 / devicePixelRatio,
+		);
+		canvas.style.width = `${Math.max(1, Math.floor(canvas.width * scale))}px`;
+		canvas.style.height = `${Math.max(1, Math.floor(canvas.height * scale))}px`;
+	}
+
+	// ---- panel tabs --------------------------------------------------------------
+
+	const workspaceEl = document.querySelector<HTMLElement>('#tool-workspace');
+	type Panel = 'form' | 'window';
+	type RightPanel = 'elements' | 'source';
+
+	function setPanel(panel: Panel, syncMobile = true) {
+		for (const tab of document.querySelectorAll<HTMLButtonElement>('[data-panel]')) {
+			const active = tab.dataset.panel === panel;
+			tab.classList.toggle('tab-active', active);
+			tab.setAttribute('aria-selected', String(active));
+		}
+		for (const [id, p] of [
+			['#form-panel', 'form'],
+			['#window-panel', 'window'],
+		] as const) {
+			$(id).classList.toggle('hidden', panel !== p);
+			$(id).classList.toggle('flex', panel === p);
+		}
+		if (syncMobile) workspaceEl?.dispatchEvent(new CustomEvent('tool:set-tab', { detail: { tab: panel } }));
+	}
+	for (const tab of document.querySelectorAll<HTMLButtonElement>('[data-panel]')) {
+		tab.addEventListener('click', () => setPanel(tab.dataset.panel as Panel));
+	}
+
+	function setRightPanel(panel: RightPanel, syncMobile = true) {
+		for (const tab of document.querySelectorAll<HTMLButtonElement>('[data-right-panel]')) {
+			const active = tab.dataset.rightPanel === panel;
+			tab.classList.toggle('tab-active', active);
+			tab.setAttribute('aria-selected', String(active));
+		}
+		for (const [id, p] of [
+			['#elements-panel', 'elements'],
+			['#source-panel', 'source'],
+		] as const) {
+			$(id).classList.toggle('hidden', panel !== p);
+			$(id).classList.toggle('flex', panel === p);
+		}
+		if (syncMobile) workspaceEl?.dispatchEvent(new CustomEvent('tool:set-tab', { detail: { tab: panel } }));
+	}
+	for (const tab of document.querySelectorAll<HTMLButtonElement>('[data-right-panel]')) {
+		tab.addEventListener('click', () => setRightPanel(tab.dataset.rightPanel as RightPanel));
+	}
+
+	workspaceEl?.addEventListener('tool:tab-change', ((e: CustomEvent<{ tab: string }>) => {
+		const tab = e.detail?.tab;
+		if (tab === 'form' || tab === 'window') setPanel(tab, false);
+		else if (tab === 'elements' || tab === 'source') setRightPanel(tab, false);
+	}) as EventListener);
+
+	// ---- state -------------------------------------------------------------------
+
+	let parsed: ParseResult;
+	let parsedSource = '';
+	let layout: Layout;
+	/** Element indices under the pointer and holding the press, as the GUI environment tracks them */
+	let hovered: number | null = null;
+	let pressed: number | null = null;
+	/** Edit mode: the element under the pointer, the selected one, and the drag in progress (units) */
+	let editHovered: number | null = null;
+	let hoveredHandle: ResizeSide | null = null;
+	let selected: number | null = null;
+	let drag: {
+		i: number;
+		pointerId: number;
+		startX: number;
+		startY: number;
+		side: ResizeSide | null;
+		start: BoxGeom;
+		cur: BoxGeom;
+		moved: boolean;
+	} | null = null;
+
+	const canvasScale = () => {
+		const cssWidth = canvas.getBoundingClientRect().width;
+		return cssWidth ? canvas.width / cssWidth : 1;
+	};
+
+	function hasSize(el: FormspecElement | undefined): el is FormspecElement & BoxGeom {
+		if (!el) return false;
+		if (el.type === 'button' || el.type === 'button_exit') return true;
+		if (el.type === 'label') return el.w !== undefined && el.h !== undefined && (el.w !== 0 || el.h !== 0);
+		return false;
+	}
+
+	const RESIZE_SIDES: readonly ResizeSide[] = ['n', 'e', 's', 'w'];
+
+	function handleCenter(r: Rect, side: ResizeSide): { x: number; y: number } {
+		const cx = (r.x1 + r.x2) / 2;
+		const cy = (r.y1 + r.y2) / 2;
+		switch (side) {
+			case 'n':
+				return { x: cx, y: r.y1 };
+			case 'e':
+				return { x: r.x2, y: cy };
+			case 's':
+				return { x: cx, y: r.y2 };
+			case 'w':
+				return { x: r.x1, y: cy };
+		}
+	}
+
+	function handleAt(x: number, y: number): ResizeSide | null {
+		if (selected === null || !hasSize(shownFormspec().elements[selected])) return null;
+		const box = editBox(layout, selected);
+		if (!box) return null;
+		const hitR = 11 * canvasScale();
+		let best: ResizeSide | null = null;
+		let bestDist = hitR;
+		for (const side of RESIZE_SIDES) {
+			const c = handleCenter(box, side);
+			const d = Math.hypot(x - c.x, y - c.y);
+			if (d <= bestDist) {
+				bestDist = d;
+				best = side;
+			}
+		}
+		return best;
+	}
+
+	function outline(r: Rect, color: string, dashed: boolean) {
+		const lw = 1.5 * canvasScale();
+		ctx.save();
+		ctx.strokeStyle = color;
+		ctx.lineWidth = lw;
+		if (dashed) ctx.setLineDash([4 * lw, 3 * lw]);
+		ctx.strokeRect(r.x1 - lw / 2, r.y1 - lw / 2, r.x2 - r.x1 + lw, r.y2 - r.y1 + lw);
+		ctx.restore();
+	}
+
+	function drawResizeHandles(r: Rect) {
+		const s = canvasScale();
+		const radius = 8.5 * s;
+		const chev = 3 * s;
+		const style = getComputedStyle(document.documentElement);
+		const fill = style.getPropertyValue('--color-primary').trim() || '#6366f1';
+		const fg = style.getPropertyValue('--color-primary-content').trim() || '#ffffff';
+		ctx.save();
+		for (const side of RESIZE_SIDES) {
+			const { x, y } = handleCenter(r, side);
+			const active = drag?.side === side || (!drag && hoveredHandle === side);
+			const rad = active ? radius * 1.12 : radius;
+			ctx.beginPath();
+			ctx.arc(x, y, rad, 0, Math.PI * 2);
+			ctx.fillStyle = fill;
+			ctx.fill();
+			ctx.lineWidth = 1.5 * s;
+			ctx.strokeStyle = fg;
+			ctx.stroke();
+
+			ctx.beginPath();
+			ctx.lineWidth = 1.75 * s;
+			ctx.lineCap = 'round';
+			ctx.lineJoin = 'round';
+			if (side === 'n') {
+				ctx.moveTo(x - chev, y + chev * 0.45);
+				ctx.lineTo(x, y - chev * 0.55);
+				ctx.lineTo(x + chev, y + chev * 0.45);
+			} else if (side === 's') {
+				ctx.moveTo(x - chev, y - chev * 0.45);
+				ctx.lineTo(x, y + chev * 0.55);
+				ctx.lineTo(x + chev, y - chev * 0.45);
+			} else if (side === 'e') {
+				ctx.moveTo(x - chev * 0.45, y - chev);
+				ctx.lineTo(x + chev * 0.55, y);
+				ctx.lineTo(x - chev * 0.45, y + chev);
+			} else {
+				ctx.moveTo(x + chev * 0.45, y - chev);
+				ctx.lineTo(x - chev * 0.55, y);
+				ctx.lineTo(x + chev * 0.45, y + chev);
+			}
+			ctx.stroke();
+		}
+		ctx.restore();
+	}
+
+	function draw() {
+		if (!layout) return;
+		const editing = editMode.checked;
+		renderFormspec(ctx, layout, {
+			backdrop: field('backdrop').value,
+			buttonState: (i) =>
+				editing ? 'default' : i === pressed ? 'pressed' : i === hovered ? 'hovered' : 'default',
+		});
+		if (!editing) return;
+		const hoverBox = editHovered !== null && editHovered !== selected ? editBox(layout, editHovered) : null;
+		if (hoverBox) outline(hoverBox, 'rgba(255, 255, 255, 0.7)', true);
+		const selectedBox = selected !== null ? editBox(layout, selected) : null;
+		if (selectedBox) {
+			outline(selectedBox, '#ffffff', false);
+			if (selected !== null && hasSize(shownFormspec().elements[selected])) {
+				drawResizeHandles(selectedBox);
+			}
+		}
+	}
+
+	/** The parsed formspec, with the dragged element at its dragged position or size */
+	function shownFormspec(): Formspec {
+		const fs = parsed.formspec;
+		if (!drag) return fs;
+		const elements = fs.elements.slice();
+		const el = elements[drag.i];
+		elements[drag.i] = (
+			drag.side ? { ...el, ...drag.cur } : { ...el, x: drag.cur.x, y: drag.cur.y }
+		) as FormspecElement;
+		return { ...fs, elements };
+	}
+
+	function relayout() {
+		layout = layoutFormspec(shownFormspec(), readScreen(), { measure, fullscreenBg: readFullscreenBg() });
+		draw();
+	}
+
+	// ---- source field and its mark -----------------------------------------------
+
+	/** The selected element's text range in the parsed source */
+	const selectedRange = () => {
+		const r = selected === null ? undefined : parsed.ranges[selected];
+		return r ? elementRange(parsedSource, r) : null;
+	};
+
+	function fitSource() {
+		// Hidden fields measure 0; the resize observer refits them when shown
+		if (!source.getClientRects().length) return;
+		source.style.height = 'auto';
+		source.style.height = `${source.scrollHeight + 2}px`;
+	}
+
+	/** Mirrors the source into the backdrop, marking the selected element */
+	function renderMark(): HTMLElement | null {
+		const text = parsedSource;
+		const r = selectedRange();
+		let mark: HTMLElement | null = null;
+		if (r) {
+			mark = document.createElement('span');
+			mark.className = 'hl';
+			mark.textContent = text.slice(r.start, r.end);
+			backdrop.replaceChildren(text.slice(0, r.start), mark, text.slice(r.end));
+		} else {
+			backdrop.replaceChildren(text);
+		}
+		// Keeps the last line's height when the text ends with a newline
+		backdrop.append('​');
+		return mark;
+	}
+
+	function select(i: number | null, reveal: boolean) {
+		selected = i;
+		const mark = renderMark();
+		if (reveal) mark?.scrollIntoView({ block: 'nearest' });
+		syncElementsPanel(reveal);
+		draw();
+	}
+
+	/** Replaces source text, as one undoable edit when the source can take focus */
+	function replaceSource(edit: SourceEdit, focus: boolean) {
+		const prev = document.activeElement;
+		if (focus) source.focus({ preventScroll: true });
+		let done = false;
+		if (document.activeElement === source) {
+			source.setSelectionRange(edit.start, edit.end);
+			done = document.execCommand('insertText', false, edit.text);
+		}
+		if (!done) {
+			source.setRangeText(edit.text, edit.start, edit.end, 'end');
+			source.dispatchEvent(new Event('input'));
+		}
+		if (focus && prev !== source) {
+			if (prev instanceof HTMLElement && prev !== document.body) prev.focus({ preventScroll: true });
+			else source.blur();
+		}
+	}
+
+	// ---- form tab <-> header elements ---------------------------------------------
+
+	const lastBgcolor = (): BgcolorElement | undefined =>
+		parsed.formspec.elements.findLast((el): el is BgcolorElement => el.type === 'bgcolor');
+
+	/** Shows the source's header values; empty fields mean the element is absent */
+	function syncFormFields() {
+		const { header } = parsed.formspec;
+		const set = (name: string, v: number | string | undefined) => {
+			field(name).value = v === undefined ? '' : typeof v === 'number' ? formatNumber(v) : v;
+		};
+		set('fsVersion', parsed.headerRanges.version ? header.version : undefined);
+		set('fsSizeW', header.size?.w);
+		set('fsSizeH', header.size?.h);
+		(field('fsSizeFixed') as HTMLInputElement).checked = header.size?.fixed ?? false;
+		for (const key of ['position', 'anchor', 'padding'] as const) {
+			set(`fs_${key}_x`, header[key]?.x);
+			set(`fs_${key}_y`, header[key]?.y);
+		}
+		const bg = lastBgcolor();
+		set('fsBgColor', bg?.color);
+		set('fsBgFullscreen', bg?.fullscreen ?? '');
+		set('fsBgFullscreenColor', bg?.fbgcolor);
+	}
+
+	/** A field's number: undefined when empty, NaN when not a number */
+	function fieldNumber(name: string): number | undefined {
+		const t = field(name).value.trim();
+		return t === '' ? undefined : Number(t);
+	}
+
+	const VEC_DEFAULTS = { position: DEFAULT_POSITION, anchor: DEFAULT_ANCHOR, padding: DEFAULT_PADDING };
+
+	/** The element text for a Form tab group: a string, null to remove, or undefined when the fields are invalid */
+	function groupText(group: HeaderKey | 'bgcolor'): string | null | undefined {
+		const header = { ...parsed.formspec.header };
+		switch (group) {
+			case 'version': {
+				const v = fieldNumber('fsVersion');
+				if (v === undefined) return null;
+				return Number.isInteger(v) && v >= 1 ? `formspec_version[${v}]` : undefined;
+			}
+			case 'size': {
+				const w = fieldNumber('fsSizeW');
+				const h = fieldNumber('fsSizeH');
+				if (w === undefined && h === undefined) return null;
+				if (w === undefined || h === undefined || !(w >= 0) || !(h >= 0)) return undefined;
+				header.size = { w, h, fixed: (field('fsSizeFixed') as HTMLInputElement).checked };
+				return serializeHeaderElement('size', header);
+			}
+			case 'position':
+			case 'anchor':
+			case 'padding': {
+				const x = fieldNumber(`fs_${group}_x`);
+				const y = fieldNumber(`fs_${group}_y`);
+				if (x === undefined && y === undefined) return null;
+				const v = { x: x ?? VEC_DEFAULTS[group].x, y: y ?? VEC_DEFAULTS[group].y };
+				if (!Number.isFinite(v.x) || !Number.isFinite(v.y)) return undefined;
+				header[group] = v;
+				return serializeHeaderElement(group, header);
+			}
+			case 'bgcolor': {
+				const args = ['fsBgColor', 'fsBgFullscreen', 'fsBgFullscreenColor'].map(
+					(n) => field(n).value.trim() || undefined,
+				);
+				if (args.every((a) => a === undefined)) return null;
+				if (args.some((a) => a && /[[\];]/.test(a))) return undefined;
+				const [color, fullscreen, fbgcolor] = args;
+				return serializeElement({ type: 'bgcolor', color, fullscreen, fbgcolor });
+			}
+		}
+	}
+
+	function commitGroup(group: HeaderKey | 'bgcolor') {
+		const text = groupText(group);
+		const edit =
+			text === undefined
+				? null
+				: group === 'bgcolor'
+					? bgcolorEdit(source.value, parsed, text)
+					: headerEdit(source.value, parsed, group, text);
+		if (edit && source.value.slice(edit.start, edit.end) !== edit.text) replaceSource(edit, true);
+		// Shows the written values, or puts back the source's after invalid input
+		syncFormFields();
+	}
+
+	// ---- elements tab <-> body elements ------------------------------------------
+
+	/** Element indices shown in the Elements list (omits form-level bgcolor[]) */
+	const listedIndices = (): number[] =>
+		parsed.formspec.elements
+			.map((el, i) => (el.type === 'bgcolor' ? -1 : i))
+			.filter((i) => i !== -1);
+
+	function elementSummary(el: FormspecElement): string {
+		switch (el.type) {
+			case 'button':
+			case 'button_exit':
+				return el.label && el.name ? `${el.label} (${el.name})` : el.label || el.name || '(empty)';
+			case 'label':
+				return el.text.replace(/\s+/g, ' ') || '(empty)';
+			case 'raw':
+				return el.body.replace(/\s+/g, ' ');
+			case 'bgcolor':
+				return '';
+		}
+	}
+
+	function moveElement(from: number, to: number) {
+		const edit = moveElementEdit(source.value, parsed, from, to);
+		if (!edit) return;
+		replaceSource(edit, true);
+		select(to, true);
+	}
+
+	function addElement(key: string) {
+		const def = ELEMENT_DEFAULTS.find((d) => d.key === key);
+		if (!def) return;
+		addElementMenu.open = false;
+		const edit = appendElementEdit(source.value, parsed, serializeElement(def.element));
+		replaceSource(edit, true);
+		select(parsed.formspec.elements.length - 1, true);
+	}
+
+	for (const btn of addElementMenu.querySelectorAll<HTMLButtonElement>('[data-add-element]')) {
+		btn.addEventListener('click', () => addElement(btn.dataset.addElement!));
+	}
+	document.addEventListener('click', (e) => {
+		if (addElementMenu.open && !addElementMenu.contains(e.target as Node)) {
+			addElementMenu.open = false;
+		}
+	});
+
+	function renderElementsList(reveal = false) {
+		const indices = listedIndices();
+		elementsEmpty.classList.toggle('hidden', indices.length > 0);
+		let selectedRow: HTMLElement | null = null;
+		const rows = indices.map((idx, pos) => {
+			const el = parsed.formspec.elements[idx];
+			const row = elementRowTpl.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+			const selectBtn = row.querySelector<HTMLButtonElement>('[data-select]')!;
+			const upBtn = row.querySelector<HTMLButtonElement>('[data-move="-1"]')!;
+			const downBtn = row.querySelector<HTMLButtonElement>('[data-move="1"]')!;
+			const isSelected = idx === selected;
+			selectBtn.classList.toggle('btn-soft', isSelected);
+			selectBtn.classList.toggle('btn-primary', isSelected);
+			selectBtn.classList.toggle('btn-ghost', !isSelected);
+			selectBtn.classList.toggle('bg-base-100', !isSelected);
+			row.querySelector('[data-el-type]')!.textContent = el.type === 'raw' ? el.name : el.type;
+			row.querySelector('[data-el-summary]')!.textContent = elementSummary(el);
+			selectBtn.addEventListener('click', () => select(idx, true));
+			upBtn.disabled = pos === 0;
+			downBtn.disabled = pos === indices.length - 1;
+			upBtn.addEventListener('click', () => moveElement(idx, indices[pos - 1]));
+			downBtn.addEventListener('click', () => moveElement(idx, indices[pos + 1]));
+			if (isSelected) selectedRow = row;
+			return row;
+		});
+		elementsList.replaceChildren(...rows);
+		if (reveal && selectedRow) (selectedRow as HTMLElement).scrollIntoView({ block: 'nearest' });
+	}
+
+	function syncPropsFields() {
+		const el = selected === null ? undefined : parsed.formspec.elements[selected];
+		const showEmpty = !el || el.type === 'bgcolor';
+		const showRaw = el?.type === 'raw';
+		const showButton = el?.type === 'button' || el?.type === 'button_exit';
+		const showLabel = el?.type === 'label';
+		propsEmpty.classList.toggle('hidden', !showEmpty);
+		propsRaw.classList.toggle('hidden', !showRaw);
+		propsButton.classList.toggle('hidden', !showButton);
+		propsButton.classList.toggle('flex', showButton);
+		propsLabel.classList.toggle('hidden', !showLabel);
+		propsLabel.classList.toggle('flex', showLabel);
+		if (el?.type === 'raw') {
+			propsRaw.textContent = `${el.name}[] properties cannot be edited here yet; edit it in the Source tab.`;
+		} else if (el?.type === 'button' || el?.type === 'button_exit') {
+			propField('btnType').value = el.type;
+			propField('btnX').value = formatNumber(el.x);
+			propField('btnY').value = formatNumber(el.y);
+			propField('btnW').value = formatNumber(el.w);
+			propField('btnH').value = formatNumber(el.h);
+			propField('btnName').value = el.name;
+			propField('btnLabel').value = el.label;
+		} else if (el?.type === 'label') {
+			propField('lblX').value = formatNumber(el.x);
+			propField('lblY').value = formatNumber(el.y);
+			propField('lblW').value = el.w === undefined ? '' : formatNumber(el.w);
+			propField('lblH').value = el.h === undefined ? '' : formatNumber(el.h);
+			propField('lblText').value = el.text;
+		}
+	}
+
+	function syncElementsPanel(reveal = false) {
+		renderElementsList(reveal);
+		syncPropsFields();
+	}
+
+	function propNumber(name: string): number | undefined {
+		const t = propField(name).value.trim();
+		return t === '' ? undefined : Number(t);
+	}
+
+	function editedElement(el: FormspecElement): FormspecElement | undefined {
+		if (el.type === 'button' || el.type === 'button_exit') {
+			const type = propField('btnType').value === 'button_exit' ? 'button_exit' : 'button';
+			const x = propNumber('btnX');
+			const y = propNumber('btnY');
+			const w = propNumber('btnW');
+			const h = propNumber('btnH');
+			const name = propField('btnName').value;
+			const label = propField('btnLabel').value;
+			if (
+				x === undefined ||
+				y === undefined ||
+				w === undefined ||
+				h === undefined ||
+				!Number.isFinite(x) ||
+				!Number.isFinite(y) ||
+				!(w >= 0) ||
+				!(h >= 0) ||
+				/[[\];]/.test(name)
+			)
+				return undefined;
+			return { type, x, y, w, h, name, label };
+		}
+		if (el.type === 'label') {
+			const x = propNumber('lblX');
+			const y = propNumber('lblY');
+			const w = propNumber('lblW');
+			const h = propNumber('lblH');
+			const text = propField('lblText').value;
+			if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y))
+				return undefined;
+			if (w === undefined && h === undefined) return { type: 'label', x, y, text };
+			if (w !== undefined && h !== undefined && w >= 0 && h >= 0)
+				return { type: 'label', x, y, w, h, text };
+			return undefined;
+		}
+		return undefined;
+	}
+
+	function commitElementProps() {
+		if (selected === null) return;
+		const idx = selected;
+		const el = parsed.formspec.elements[idx];
+		const next = el ? editedElement(el) : undefined;
+		const edit = next ? elementEdit(source.value, parsed, idx, serializeElement(next)) : null;
+		if (edit && source.value.slice(edit.start, edit.end) !== edit.text) {
+			replaceSource(edit, true);
+			select(idx, false);
+			return;
+		}
+		syncPropsFields();
+	}
+
+	// ---- pointer -----------------------------------------------------------------
+
+	function canvasPoint(e: PointerEvent): { x: number; y: number } {
+		const r = canvas.getBoundingClientRect();
+		return {
+			x: Math.floor(((e.clientX - r.left) * canvas.width) / r.width),
+			y: Math.floor(((e.clientY - r.top) * canvas.height) / r.height),
+		};
+	}
+
+	function pointAt(e: PointerEvent): number | null {
+		const { x, y } = canvasPoint(e);
+		return elementAt(layout, x, y);
+	}
+
+	function setPointer(nextHovered: number | null, nextPressed: number | null) {
+		if (nextHovered === hovered && nextPressed === pressed) return;
+		hovered = nextHovered;
+		pressed = nextPressed;
+		draw();
+	}
+
+	const isButton = (i: number | null) => i !== null && layout.elements[i]?.kind === 'button';
+
+	// Undo needs the source focused for the edit; for touch that would open the keyboard
+	const canFocusSource = (e: PointerEvent) => e.pointerType !== 'touch';
+
+	function commitDrag(i: number, side: ResizeSide | null, cur: BoxGeom, focus: boolean) {
+		const range = parsed.ranges[i];
+		if (!range) return;
+		if (side) {
+			const geom = geomRange(source.value, range);
+			if (geom) {
+				const text = `${formatNumber(cur.x)},${formatNumber(cur.y)};${formatNumber(cur.w)},${formatNumber(cur.h)}`;
+				replaceSource({ ...geom, text }, focus);
+			}
+			return;
+		}
+		const pos = positionRange(source.value, range);
+		if (pos) replaceSource({ ...pos, text: `${formatNumber(cur.x)},${formatNumber(cur.y)}` }, focus);
+	}
+
+	function sideCursor(side: ResizeSide | null): string {
+		if (side === 'n' || side === 's') return 'ns-resize';
+		if (side === 'e' || side === 'w') return 'ew-resize';
+		return '';
+	}
+
+	function setEditHover(i: number | null, handle: ResizeSide | null) {
+		const activeSide = drag?.side ?? handle;
+		canvas.style.cursor = activeSide ? sideCursor(activeSide) : drag || i !== null ? 'move' : '';
+		if (i === editHovered && handle === hoveredHandle) return;
+		editHovered = i;
+		hoveredHandle = handle;
+		draw();
+	}
+
+	function editDown(e: PointerEvent) {
+		const p = canvasPoint(e);
+		const handle = handleAt(p.x, p.y);
+		if (handle && selected !== null) {
+			const el = parsed.formspec.elements[selected];
+			if (hasSize(el)) {
+				canvas.setPointerCapture(e.pointerId);
+				const start: BoxGeom = { x: el.x, y: el.y, w: el.w, h: el.h };
+				drag = {
+					i: selected,
+					pointerId: e.pointerId,
+					startX: p.x,
+					startY: p.y,
+					side: handle,
+					start,
+					cur: { ...start },
+					moved: false,
+				};
+				setEditHover(selected, handle);
+				return;
+			}
+		}
+		const i = editElementAt(layout, p.x, p.y);
+		editHovered = i;
+		hoveredHandle = null;
+		const el = i === null ? null : parsed.formspec.elements[i];
+		if (i !== null && el && 'x' in el && 'y' in el) {
+			canvas.setPointerCapture(e.pointerId);
+			const start: BoxGeom = {
+				x: el.x,
+				y: el.y,
+				w: hasSize(el) ? el.w : 0,
+				h: hasSize(el) ? el.h : 0,
+			};
+			drag = {
+				i,
+				pointerId: e.pointerId,
+				startX: p.x,
+				startY: p.y,
+				side: null,
+				start,
+				cur: { ...start },
+				moved: false,
+			};
+		}
+		select(i, true);
+	}
+
+	function editMove(e: PointerEvent) {
+		if (!drag || e.pointerId !== drag.pointerId) {
+			const p = canvasPoint(e);
+			const handle = handleAt(p.x, p.y);
+			setEditHover(handle ? selected : editElementAt(layout, p.x, p.y), handle);
+			return;
+		}
+		const p = canvasPoint(e);
+		const dx = p.x - drag.startX;
+		const dy = p.y - drag.startY;
+		// A few screen pixels of slack, so a click does not snap the element
+		const slack = 3 * canvasScale();
+		if (!drag.moved && Math.hypot(dx, dy) < slack) return;
+		drag.moved = true;
+		const step = e.altKey ? 0.01 : 0.1;
+		const next: BoxGeom = drag.side
+			? resizeBox(drag.start, drag.side, dx / layout.imgsize, dy / layout.imgsize, step)
+			: {
+					...drag.start,
+					x: snap(drag.start.x + dx / layout.imgsize, step),
+					y: snap(drag.start.y + dy / layout.imgsize, step),
+				};
+		if (
+			next.x === drag.cur.x &&
+			next.y === drag.cur.y &&
+			next.w === drag.cur.w &&
+			next.h === drag.cur.h
+		)
+			return;
+		drag.cur = next;
+		relayout();
+	}
+
+	function editUp(e: PointerEvent, cancelled: boolean) {
+		if (!drag || e.pointerId !== drag.pointerId) return;
+		const { i, side, start, cur, moved } = drag;
+		drag = null;
+		const changed =
+			cur.x !== start.x || cur.y !== start.y || cur.w !== start.w || cur.h !== start.h;
+		if (!cancelled && moved && changed) commitDrag(i, side, cur, canFocusSource(e));
+		else relayout();
+		const p = canvasPoint(e);
+		if (e.pointerType === 'mouse') {
+			const handle = handleAt(p.x, p.y);
+			setEditHover(handle ? selected : editElementAt(layout, p.x, p.y), handle);
+		} else {
+			setEditHover(null, null);
+		}
+	}
+
+	canvas.addEventListener('pointermove', (e) => {
+		if (editMode.checked) editMove(e);
+		else setPointer(pointAt(e), pressed);
+	});
+	canvas.addEventListener('pointerleave', () => {
+		if (editMode.checked) {
+			if (!drag) setEditHover(null, null);
+		} else setPointer(null, pressed);
+	});
+	canvas.addEventListener('pointerdown', (e) => {
+		if (e.button !== 0) return;
+		if (editMode.checked) return editDown(e);
+		const i = pointAt(e);
+		if (isButton(i)) canvas.setPointerCapture(e.pointerId);
+		setPointer(i, isButton(i) ? i : null);
+	});
+	const release = (e: PointerEvent) => {
+		if (editMode.checked) return editUp(e, e.type === 'pointercancel');
+		setPointer(e.pointerType === 'mouse' ? pointAt(e) : null, null);
+	};
+	canvas.addEventListener('pointerup', release);
+	canvas.addEventListener('pointercancel', release);
+
+	function applyEditMode() {
+		const editing = editMode.checked;
+		canvas.style.touchAction = editing ? 'none' : '';
+		canvas.style.cursor = '';
+		hovered = null;
+		pressed = null;
+		editHovered = null;
+		hoveredHandle = null;
+		drag = null;
+		if (parsed) select(null, false);
+	}
+	editMode.addEventListener('change', applyEditMode);
+
+	// ---- updates -----------------------------------------------------------------
+
+	function update() {
+		const screen = readScreen();
+		if (canvas.width !== screen.width || canvas.height !== screen.height) {
+			canvas.width = screen.width;
+			canvas.height = screen.height;
+		}
+		fit();
+		relayout();
+		const { form, imgsize, font } = layout;
+		stats.textContent = [
+			`window ${screen.width}×${screen.height}`,
+			`imgsize ${imgsize} px · font ${font.size} px`,
+			`form ${form.x2 - form.x1}×${form.y2 - form.y1} at ${form.x1},${form.y1}`,
+		].join('\n');
+	}
+
+	function sourceChanged() {
+		const before = parsedSource;
+		const oldStart = selectedRange()?.start;
+		parsed = parseFormspec(source.value);
+		parsedSource = source.value;
+		// Follow the selected element through the edit, by where it starts in the source
+		const start = oldStart === undefined ? null : mapOffset(before, source.value, oldStart);
+		const i =
+			start === null ? -1 : parsed.ranges.findIndex((r) => elementRange(source.value, r).start === start);
+		selected = i === -1 ? null : i;
+		hovered = null;
+		pressed = null;
+		editHovered = null;
+		hoveredHandle = null;
+		drag = null;
+		renderMark();
+		fitSource();
+		renderDiagnostics(parsed.diagnostics);
+		syncFormFields();
+		syncElementsPanel();
+		update();
+	}
+
+	field('preset').addEventListener('change', () => {
+		const v = field('preset').value;
+		if (v === 'custom') return;
+		const [w, h] = v.split('x');
+		field('width').value = w;
+		field('height').value = h;
+	});
+	for (const name of ['width', 'height']) {
+		field(name).addEventListener('input', () => {
+			const preset = `${field('width').value}x${field('height').value}`;
+			const match = [...(field('preset') as HTMLSelectElement).options].some((o) => o.value === preset);
+			field('preset').value = match ? preset : 'custom';
+		});
+	}
+
+	const headerGroup = (t: EventTarget | null) =>
+		t instanceof HTMLElement ? (t.dataset.header as HeaderKey | 'bgcolor' | undefined) : undefined;
+	settings.addEventListener('input', (e) => {
+		if (!headerGroup(e.target)) update();
+	});
+	settings.addEventListener('change', (e) => {
+		const group = headerGroup(e.target);
+		if (group) commitGroup(group);
+		else update();
+	});
+	// Enter in a field commits it (change) instead of submitting the page
+	settings.addEventListener('submit', (e) => e.preventDefault());
+
+	elementProps.addEventListener('change', commitElementProps);
+	elementProps.addEventListener('submit', (e) => e.preventDefault());
+	elementProps.addEventListener('keydown', (e) => {
+		if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+			e.preventDefault();
+			commitElementProps();
+		}
+	});
+
+	source.addEventListener('input', sourceChanged);
+	new ResizeObserver(fitSource).observe(sourceField);
+
+	const refit = () => {
+		fit();
+		draw();
+	};
+	actualSize.addEventListener('change', refit);
+	new ResizeObserver(refit).observe(preview);
+
+	const fontFace = new FontFace(FONT_FAMILY, `url(${arimoUrl})`);
+	document.fonts.add(fontFace);
+	applyEditMode();
+	sourceChanged();
+	fontFace.load().then(update, () => {
+		stats.textContent += '\nfont failed to load';
+	});
+</script>

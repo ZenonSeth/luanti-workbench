@@ -21,6 +21,7 @@
 	},
 	"dependencies": {
 		"@lucide/astro": "^1.77.0",
+		"@workbench/formspec": "*",
 		"@workbench/l-system": "*",
 		"@workbench/ui": "*",
 		"astro": "^7.4.13"

@@ -1,0 +1,20 @@
+{
+	"name": "@workbench/formspec",
+	"private": true,
+	"type": "module",
+	"description": "Formspec editor: an Astro component for the page, and framework-free parsing, layout and rendering in lib/",
+	"exports": {
+		"./Editor.astro": "./src/Editor.astro",
+		"./lib/*": "./src/lib/*.ts"
+	},
+	"scripts": {
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@workbench/ui": "*"
+	},
+	"peerDependencies": {
+		"@lucide/astro": "^1.77.0",
+		"astro": "^7.4.13"
+	}
+}
