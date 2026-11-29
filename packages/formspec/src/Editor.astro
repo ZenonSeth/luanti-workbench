@@ -548,6 +548,8 @@ const SAMPLE = [
 		snap,
 	} from './lib/edit';
 	import {
+		type AlignedSide,
+		alignedSides,
 		DEFAULT_ANCHOR,
 		DEFAULT_PADDING,
 		DEFAULT_POSITION,
@@ -831,6 +833,38 @@ const SAMPLE = [
 		ctx.restore();
 	}
 
+	function drawAlignedSides(items: AlignedSide[]) {
+		if (!items.length) return;
+		const lw = 2 * canvasScale();
+		const color = getComputedStyle(document.documentElement).getPropertyValue('--color-success').trim() || '#22c55e';
+		ctx.save();
+		ctx.strokeStyle = color;
+		ctx.lineWidth = lw;
+		ctx.lineCap = 'square';
+		for (const { rect: r, side } of items) {
+			ctx.beginPath();
+			if (side === 'n') {
+				const y = r.y1 - lw / 2;
+				ctx.moveTo(r.x1, y);
+				ctx.lineTo(r.x2, y);
+			} else if (side === 's') {
+				const y = r.y2 + lw / 2;
+				ctx.moveTo(r.x1, y);
+				ctx.lineTo(r.x2, y);
+			} else if (side === 'w') {
+				const x = r.x1 - lw / 2;
+				ctx.moveTo(x, r.y1);
+				ctx.lineTo(x, r.y2);
+			} else {
+				const x = r.x2 + lw / 2;
+				ctx.moveTo(x, r.y1);
+				ctx.lineTo(x, r.y2);
+			}
+			ctx.stroke();
+		}
+		ctx.restore();
+	}
+
 	function draw() {
 		if (!layout) return;
 		const editing = editMode.checked;
@@ -845,9 +879,12 @@ const SAMPLE = [
 		const selectedBox = selected !== null ? editBox(layout, selected) : null;
 		if (selectedBox) {
 			outline(selectedBox, '#ffffff', false);
-			if (selected !== null && hasSize(shownFormspec().elements[selected])) {
-				drawResizeHandles(selectedBox);
-			}
+		}
+		if (drag?.moved) {
+			drawAlignedSides(alignedSides(layout, drag.i, drag.side));
+		}
+		if (selectedBox && selected !== null && hasSize(shownFormspec().elements[selected])) {
+			drawResizeHandles(selectedBox);
 		}
 	}
 

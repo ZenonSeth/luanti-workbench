@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { textDimension } from './font';
 import {
+	alignedSides,
 	calculateImgsize,
 	editBox,
 	editElementAt,
@@ -307,5 +308,41 @@ describe('editElementAt', () => {
 
 	it('finds nothing outside every element', () => {
 		expect(editElementAt(layout('button[1,1;2,1;a;A]'), 10, 10)).toBeNull();
+	});
+});
+
+describe('alignedSides', () => {
+	const layout = (s: string) =>
+		layoutFormspec(
+			parseFormspec(`formspec_version[6]size[8,6]${s}`).formspec,
+			screen(1280, 800),
+		);
+
+	it('finds matching and opposite parallel edges when moving', () => {
+		// 0: x=1..3, y=1..2; 1: x=3..5, y=1..2
+		const l = layout('button[1,1;2,1;a;A]button[3,1;2,1;b;B]');
+		const matches = alignedSides(l, 0, null).map((m) => [m.index, m.side]);
+		expect(matches).toEqual([
+			[1, 'n'],
+			[0, 'n'],
+			[1, 'w'],
+			[0, 'e'],
+			[1, 's'],
+			[0, 's'],
+		]);
+	});
+
+	it('checks only the resized side when resizing', () => {
+		const l = layout('button[1,1;2,1;a;A]button[3,1;2,1;b;B]');
+		expect(alignedSides(l, 0, 'e').map((m) => [m.index, m.side])).toEqual([
+			[1, 'w'],
+			[0, 'e'],
+		]);
+		expect(alignedSides(l, 0, 'w')).toEqual([]);
+	});
+
+	it('returns empty when no sides align', () => {
+		const l = layout('button[0.5,0.5;2,1;a;A]button[3,2;2,1;b;B]');
+		expect(alignedSides(l, 0, null)).toEqual([]);
 	});
 });

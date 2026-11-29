@@ -1,6 +1,7 @@
 // Pixel rects for a parsed formspec, ported from regenerateGui, calculateImgsize and the parse* rect code.
 // Math.fround marks where the engine computes in f32; Math.trunc is its float -> int conversion.
 import { type Color, parseColor } from './color';
+import type { ResizeSide } from './edit';
 import {
 	type FontMetrics,
 	fontPixelSize,
@@ -404,4 +405,62 @@ export function editElementAt(
 		if (box && pointInside(box, x, y)) return i;
 	}
 	return null;
+}
+
+export interface AlignedSide {
+	index: number;
+	rect: Rect;
+	side: ResizeSide;
+}
+
+const ALL_SIDES: readonly ResizeSide[] = ['n', 'e', 's', 'w'];
+
+function sideCoord(r: Rect, side: ResizeSide): number {
+	switch (side) {
+		case 'n':
+			return r.y1;
+		case 'e':
+			return r.x2;
+		case 's':
+			return r.y2;
+		case 'w':
+			return r.x1;
+	}
+}
+
+function parallelSides(side: ResizeSide): readonly [ResizeSide, ResizeSide] {
+	return side === 'n' || side === 's' ? ['n', 's'] : ['w', 'e'];
+}
+
+/** Sides on other elements (and the matching side on `activeIndex`) aligned with the moved/resized element */
+export function alignedSides(
+	layout: Layout,
+	activeIndex: number,
+	activeSide: ResizeSide | null,
+): AlignedSide[] {
+	const activeBox = editBox(layout, activeIndex);
+	if (!activeBox) return [];
+	const checked = activeSide ? [activeSide] : ALL_SIDES;
+	const result: AlignedSide[] = [];
+
+	for (const side of checked) {
+		const target = sideCoord(activeBox, side);
+		const candidates = parallelSides(side);
+		let matched = false;
+		for (let i = 0; i < layout.elements.length; i++) {
+			if (i === activeIndex) continue;
+			const box = editBox(layout, i);
+			if (!box) continue;
+			for (const otherSide of candidates) {
+				if (sideCoord(box, otherSide) === target) {
+					result.push({ index: i, rect: box, side: otherSide });
+					matched = true;
+				}
+			}
+		}
+		if (matched) {
+			result.push({ index: activeIndex, rect: activeBox, side });
+		}
+	}
+	return result;
 }
