@@ -797,8 +797,7 @@ function parseBodyElement(p: Parser, text: string) {
 	else if (name === 'set_focus') handled = parseSetFocus(p, body);
 	else if (name === 'checkbox') handled = parseCheckbox(p, body);
 	else if (name === 'container') handled = parseContainer(p, body);
-	else if (name === 'scroll_container')
-		handled = parseScrollContainer(p, body);
+	else if (name === 'scroll_container') handled = parseScrollContainer(p, body);
 	else if (name === 'container_end' || name === 'scroll_container_end') {
 		p.push(
 			name === 'container_end'

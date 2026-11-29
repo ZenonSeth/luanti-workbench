@@ -108,13 +108,16 @@ export function validateFormspec(result: ParseResult): Diagnostic[] {
 				warn(`scroll_container: no scrollbar named "${sc.scrollbar}"`);
 			const end = structure.endOf.get(i);
 			if (end !== undefined && !(elements[end] as { scroll?: true }).scroll)
-				warn('scroll_container: closed by container_end, not scroll_container_end');
+				warn(
+					'scroll_container: closed by container_end, not scroll_container_end',
+				);
 		} else if (el.type === 'container') {
 			const end = structure.endOf.get(i);
 			if (end !== undefined && (elements[end] as { scroll?: true }).scroll)
 				diagnostics.push({
 					level: 'warning',
-					message: 'container: closed by scroll_container_end, not container_end',
+					message:
+						'container: closed by scroll_container_end, not container_end',
 					start: range.start,
 					end: range.end,
 				});

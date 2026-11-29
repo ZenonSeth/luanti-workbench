@@ -415,9 +415,8 @@ describe('container elements', () => {
 				'scroll_container_end[]',
 			]);
 		}
-		const first = parseFormspec(
-			`formspec_version[6]${srcs[0]}`,
-		).formspec.elements[0];
+		const first = parseFormspec(`formspec_version[6]${srcs[0]}`).formspec
+			.elements[0];
 		expect(first).toEqual({
 			type: 'container',
 			x: 1,
