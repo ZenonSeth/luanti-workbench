@@ -253,6 +253,26 @@ export interface ScrollbarOptionsElement {
 	arrows?: ArrowVisibility;
 }
 
+/** tabheader[X,Y;[W,][H;]name;cap1,...;current_tab[;transparent;draw_border]] */
+export interface TabheaderElement {
+	type: 'tabheader';
+	x: number;
+	y: number;
+	/** Undefined when width is automatic (form width) */
+	w?: number;
+	/** Undefined when height is default (btnHeight * 2) */
+	h?: number;
+	name: string;
+	/** Unescaped tab captions */
+	captions: string[];
+	/** 1-based selected tab index */
+	currentTab: number;
+	/** Undefined when omitted (4-arg syntax) */
+	transparent?: boolean;
+	/** Undefined when omitted (4-arg syntax) */
+	drawBorder?: boolean;
+}
+
 /** Anything the preview does not model, kept verbatim for serializing */
 export interface RawElement {
 	type: 'raw';
@@ -277,6 +297,7 @@ export type Element =
 	| ContainerEndElement
 	| ScrollbarElement
 	| ScrollbarOptionsElement
+	| TabheaderElement
 	| RawElement;
 
 export interface Formspec {
@@ -340,6 +361,7 @@ const SUPPORTED = new Set([
 	'scroll_container_end',
 	'scrollbar',
 	'scrollbaroptions',
+	'tabheader',
 ]);
 
 const HEADER_ELEMENTS = new Set([
@@ -858,6 +880,60 @@ function versionOf(text: string): number | null {
 	return Number.parseInt(parts[1], 10);
 }
 
+function parseTabheader(p: Parser, body: string): boolean {
+	const args = p.args('tabheader', body, 4, 7);
+	if (!args) return false;
+	if (args.length === 5) {
+		p.report(
+			'error',
+			"tabheader: expected 4, 6, or 7 arguments separated by ';', got 5; skipped",
+		);
+		return false;
+	}
+	const pos = p.vec2('tabheader', 'position', args[0]);
+	if (!pos) return false;
+	let i = 0;
+	let w: number | undefined;
+	let h: number | undefined;
+	if (args.length >= 7) {
+		i = 1;
+		const g = splitEscaped(args[1], ',');
+		if (g.length === 1) {
+			h = atof(g[0]);
+		} else if (g.length === 2) {
+			w = atof(g[0]);
+			h = atof(g[1]);
+		} else {
+			p.report(
+				'error',
+				`tabheader: invalid size "${args[1]}", expected H or W,H; skipped`,
+			);
+			return false;
+		}
+	}
+	const name = args[i + 1];
+	const captions = args[i + 2]
+		? splitEscaped(args[i + 2], ',').map((c) => unescapeString(c))
+		: [];
+	const currentTab = atoi(args[i + 3]);
+	const el: TabheaderElement = {
+		type: 'tabheader',
+		x: pos.x,
+		y: pos.y,
+		name,
+		captions,
+		currentTab,
+	};
+	if (w !== undefined) el.w = w;
+	if (h !== undefined) el.h = h;
+	if (args.length >= 6 + i) {
+		el.transparent = args[4 + i] === 'true';
+		el.drawBorder = args[5 + i] !== 'false';
+	}
+	p.push(el);
+	return true;
+}
+
 function parseBodyElement(p: Parser, text: string) {
 	if (!text) return;
 	if (versionOf(text) !== null) {
@@ -893,6 +969,7 @@ function parseBodyElement(p: Parser, text: string) {
 	else if (name === 'scrollbar') handled = parseScrollBar(p, body);
 	else if (name === 'scrollbaroptions')
 		handled = parseScrollBarOptions(p, body);
+	else if (name === 'tabheader') handled = parseTabheader(p, body);
 	else if (name === 'container_end' || name === 'scroll_container_end') {
 		p.push(
 			name === 'container_end'

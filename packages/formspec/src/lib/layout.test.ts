@@ -9,6 +9,7 @@ import {
 	type Layout,
 	layoutFormspec,
 	type Screen,
+	tabheaderPartAt,
 	tooltipAt,
 	tooltipRect,
 } from './layout';
@@ -875,6 +876,79 @@ describe('containers in layout', () => {
 			expect(bar.scrollbar.min).toBe(0);
 			expect(bar.scrollbar.max).toBe(25);
 			expect(bar.scrollbar.pageSize).toBeGreaterThan(0);
+		}
+	});
+});
+
+describe('tabheader', () => {
+	it('places tabheader[0,0] above form top edge, unclipped, with form width and btnHeight*2 height', () => {
+		const src =
+			'formspec_version[6]size[8,6]tabheader[0,0;tabs;One,Two,Three;2;false;true]';
+		const l = layoutFormspec(parseFormspec(src).formspec, screen(800, 600));
+		const th = l.elements[0];
+		expect(th?.kind).toBe('tabheader');
+		if (th?.kind === 'tabheader') {
+			expect(th.rect.x1).toBe(l.form.x1);
+			expect(th.rect.x2).toBe(l.form.x2);
+			expect(th.rect.y2).toBe(l.form.y1);
+			expect(th.rect.y1).toBe(l.form.y1 - l.btnHeight * 2);
+			expect(th.clip).toEqual(th.rect);
+			expect(th.activeIndex).toBe(1);
+			expect(th.tabs.length).toBe(3);
+			expect(th.tabs[1].active).toBe(true);
+			expect(th.scrollLeft).toBeNull();
+			expect(th.drawBorder).toBe(true);
+			// Hit-testing works above the form top edge
+			const t0 = th.tabs[0].rect;
+			expect(elementAt(l, t0.x1 + 4, t0.y1 + 4)).toBe(0);
+			expect(tabheaderPartAt(th, t0.x1 + 4, t0.y1 + 4)).toEqual({
+				kind: 'tab',
+				index: 0,
+			});
+		}
+	});
+
+	it('positions tabheader with explicit W,H inside the formspec with Y as bottom edge', () => {
+		const src =
+			'formspec_version[6]size[12,8]tabheader[0.5,5;7,0.7;inner;One,Two;1;true;false]';
+		const l = layoutFormspec(parseFormspec(src).formspec, screen(1280, 800));
+		const th = l.elements[0];
+		expect(th?.kind).toBe('tabheader');
+		if (th?.kind === 'tabheader') {
+			const h = Math.trunc(Math.fround(0.7 * l.imgsize));
+			const w = Math.trunc(Math.fround(7 * l.imgsize));
+			expect(th.rect.y2).toBe(
+				l.form.y1 + Math.trunc(Math.fround(5 * l.imgsize)),
+			);
+			expect(th.rect.y1).toBe(th.rect.y2 - h);
+			expect(th.rect.x2 - th.rect.x1).toBe(w);
+			expect(th.drawBorder).toBe(false);
+		}
+	});
+
+	it('shows scroll buttons when tabs overflow and respects activeTab/tabScroll overrides', () => {
+		const caps = Array.from({ length: 12 }, (_, i) => `Section ${i + 1}`).join(
+			',',
+		);
+		const src = `formspec_version[6]size[6,4]tabheader[0,0;many;${caps};1]`;
+		const fs = parseFormspec(src).formspec;
+		const l1 = layoutFormspec(fs, screen(800, 600));
+		const th1 = l1.elements[0];
+		expect(th1?.kind).toBe('tabheader');
+		if (th1?.kind === 'tabheader') {
+			expect(th1.scrollLeft).not.toBeNull();
+			expect(th1.scrollLeft?.enabled).toBe(false);
+			expect(th1.scrollRight?.enabled).toBe(true);
+		}
+		const l2 = layoutFormspec(fs, screen(800, 600), {
+			activeTab: new Map([[0, 5]]),
+			tabScroll: new Map([[0, 3]]),
+		});
+		const th2 = l2.elements[0];
+		if (th2?.kind === 'tabheader') {
+			expect(th2.activeIndex).toBe(5);
+			expect(th2.scrollIndex).toBe(3);
+			expect(th2.scrollLeft?.enabled).toBe(true);
 		}
 	});
 });

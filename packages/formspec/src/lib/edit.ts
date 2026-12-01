@@ -14,6 +14,7 @@ import {
 	type ScrollbarElement,
 	type ScrollbarOptionsElement,
 	type SetFocusElement,
+	type TabheaderElement,
 	type TextareaElement,
 	type TextlistElement,
 	type VertlabelElement,
@@ -36,6 +37,7 @@ export interface ElementDefault {
 		| 'checkbox'
 		| 'scrollbar'
 		| 'scrollbaroptions'
+		| 'tabheader'
 		| 'set_focus'
 		| 'tooltip';
 	label: string;
@@ -51,6 +53,7 @@ export interface ElementDefault {
 		| CheckboxElement
 		| ScrollbarElement
 		| ScrollbarOptionsElement
+		| TabheaderElement
 		| SetFocusElement
 		| AreaTooltip;
 }
@@ -233,6 +236,20 @@ export const ELEMENT_DEFAULTS: readonly ElementDefault[] = [
 			largestep: 100,
 			thumbsize: 1,
 			arrows: 'default',
+		},
+	},
+	{
+		key: 'tabheader',
+		label: 'tabheader[]',
+		element: {
+			type: 'tabheader',
+			x: 0,
+			y: 0,
+			name: 'tabs',
+			captions: ['Tab 1', 'Tab 2', 'Tab 3'],
+			currentTab: 1,
+			transparent: false,
+			drawBorder: false,
 		},
 	},
 	{
@@ -804,7 +821,8 @@ export function elementName(el: Element): string | undefined {
 		el.type === 'textarea' ||
 		el.type === 'textlist' ||
 		el.type === 'checkbox' ||
-		el.type === 'scrollbar'
+		el.type === 'scrollbar' ||
+		el.type === 'tabheader'
 	) {
 		return el.name || undefined;
 	}

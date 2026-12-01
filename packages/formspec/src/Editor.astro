@@ -115,7 +115,7 @@ const SAMPLE = [
 				<code>button</code>, <code>button_exit</code>, <code>button_url</code>, <code>button_url_exit</code>,
 				<code>label</code>, <code>vertlabel</code>, <code>box</code>, <code>field</code>,
 				<code>pwdfield</code>, <code>textarea</code>, <code>textlist</code>, <code>checkbox</code>,
-				<code>scrollbar</code>, <code>scrollbaroptions</code>, <code>set_focus</code>, <code>tooltip</code>,
+				<code>scrollbar</code>, <code>scrollbaroptions</code>, <code>tabheader</code>, <code>set_focus</code>, <code>tooltip</code>,
 				<code>container</code> and <code>scroll_container</code>. Other elements
 				are listed under the source as not shown yet. Before formspec_version 3 the engine draws boxes behind buttons
 				and labels after everything else.
@@ -847,6 +847,52 @@ const SAMPLE = [
 						</span>
 					</div>
 
+					<div id="props-tabheader" class="hidden flex-col gap-2">
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">X</span>
+								<input name="thX" type="number" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Y (bottom)</span>
+								<input name="thY" type="number" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">W</span>
+								<input name="thW" type="number" step="any" min="0" placeholder="auto" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">H</span>
+								<input name="thH" type="number" step="any" min="0" placeholder="auto" class="input input-sm" />
+							</label>
+						</div>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Name</span>
+							<input name="thName" type="text" spellcheck="false" class="input input-sm font-mono" />
+							<span id="props-th-name-conflict" class="hidden text-xs text-warning">
+								Another element also uses this name
+							</span>
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Tabs (one per line)</span>
+							<textarea name="thCaptions" rows="3" class="textarea textarea-sm w-full"></textarea>
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Active tab (1-based)</span>
+							<input name="thCurrent" type="number" min="1" step="1" class="input input-sm" />
+						</label>
+						<label class="label mt-1 cursor-pointer gap-2 text-xs">
+							<input name="thTransparent" type="checkbox" class="checkbox checkbox-xs" />
+							Transparent
+						</label>
+						<label class="label cursor-pointer gap-2 text-xs">
+							<input name="thDrawBorder" type="checkbox" class="checkbox checkbox-xs" />
+							Draw border
+						</label>
+					</div>
+
 					<div id="props-set-focus" class="hidden flex-col gap-2">
 						<label class="flex flex-col gap-1">
 							<span class="label text-xs">Target element name</span>
@@ -1068,6 +1114,7 @@ const SAMPLE = [
 		layoutFormspec,
 		type Rect,
 		type Screen,
+		tabheaderPartAt,
 		tooltipAt,
 	} from './lib/layout';
 	import {
@@ -1137,6 +1184,8 @@ const SAMPLE = [
 	const propsScrollbar = $('#props-scrollbar');
 	const propsSbNameConflict = $('#props-sb-name-conflict');
 	const propsScrollbarOptions = $('#props-scrollbaroptions');
+	const propsTabheader = $('#props-tabheader');
+	const propsThNameConflict = $('#props-th-name-conflict');
 	const propsCbNameConflict = $('#props-cb-name-conflict');
 	const propsSetFocus = $('#props-set-focus');
 	const propsTooltip = $('#props-tooltip');
@@ -1288,6 +1337,8 @@ const SAMPLE = [
 	const checkboxOverrides = new Map<number, boolean>();
 	/** Scroll positions in px of textareas and textlists, kept while Edit is off */
 	const scrollPositions = new Map<number, number>();
+	const tabActiveOverrides = new Map<number, number>();
+	const tabScrollOverrides = new Map<number, number>();
 	/** A scrollbar thumb being dragged; `grab` is the pointer's distance from the thumb's top */
 	let scrollDrag: { i: number; pointerId: number; grab: number } | null = null;
 	const checkboxIcons: CheckboxImages = {};
@@ -1582,6 +1633,8 @@ const SAMPLE = [
 			measure,
 			fullscreenBg: readFullscreenBg(),
 			scroll: editMode.checked ? undefined : scrollPositions,
+			activeTab: editMode.checked ? undefined : tabActiveOverrides,
+			tabScroll: editMode.checked ? undefined : tabScrollOverrides,
 		});
 		draw();
 		updateStats();
@@ -1831,6 +1884,8 @@ const SAMPLE = [
 				if (el.arrows !== undefined) parts.push(`arrows=${el.arrows}`);
 				return parts.join(', ') || '(empty)';
 			}
+			case 'tabheader':
+				return `${el.name || '(no name)'} (${el.captions.length} ${el.captions.length === 1 ? 'tab' : 'tabs'})`;
 			case 'raw':
 				return el.body.replace(/\s+/g, ' ');
 			case 'container_end':
@@ -1971,6 +2026,7 @@ const SAMPLE = [
 		const showContainer = el?.type === 'container';
 		const showScrollbar = el?.type === 'scrollbar';
 		const showScrollbarOptions = el?.type === 'scrollbaroptions';
+		const showTabheader = el?.type === 'tabheader';
 		const showSetFocus = el?.type === 'set_focus';
 		const showTooltip = el?.type === 'tooltip';
 		const showElTooltip = supportsAssociatedTooltip(el);
@@ -1995,6 +2051,8 @@ const SAMPLE = [
 		propsScrollbar.classList.toggle('flex', showScrollbar);
 		propsScrollbarOptions.classList.toggle('hidden', !showScrollbarOptions);
 		propsScrollbarOptions.classList.toggle('flex', showScrollbarOptions);
+		propsTabheader.classList.toggle('hidden', !showTabheader);
+		propsTabheader.classList.toggle('flex', showTabheader);
 		propsSetFocus.classList.toggle('hidden', !showSetFocus);
 		propsSetFocus.classList.toggle('flex', showSetFocus);
 		propsTooltip.classList.toggle('hidden', !showTooltip);
@@ -2117,6 +2175,17 @@ const SAMPLE = [
 			propField('sboLarge').value = el.largestep === undefined ? '' : String(el.largestep);
 			propField('sboThumb').value = el.thumbsize === undefined ? '' : String(el.thumbsize);
 			propField('sboArrows').value = el.arrows ?? '';
+		} else if (el?.type === 'tabheader') {
+			propField('thX').value = formatNumber(el.x);
+			propField('thY').value = formatNumber(el.y);
+			propField('thW').value = el.w === undefined ? '' : formatNumber(el.w);
+			propField('thH').value = el.h === undefined ? '' : formatNumber(el.h);
+			propField('thName').value = el.name;
+			propsThNameConflict.classList.toggle('hidden', !el.name || !dupNames.has(el.name));
+			propField('thCaptions').value = el.captions.join('\n');
+			propField('thCurrent').value = String(Math.trunc(el.currentTab));
+			(propField('thTransparent') as HTMLInputElement).checked = Boolean(el.transparent);
+			(propField('thDrawBorder') as HTMLInputElement).checked = el.drawBorder !== false;
 		} else if (el?.type === 'tooltip') {
 			const isArea = el.mode === 'area';
 			propsTtArea.classList.toggle('hidden', !isArea);
@@ -2387,6 +2456,53 @@ const SAMPLE = [
 			if (thumbsize !== undefined) next.thumbsize = Math.trunc(thumbsize);
 			if (arrowsRaw === 'default' || arrowsRaw === 'show' || arrowsRaw === 'hide') {
 				next.arrows = arrowsRaw as ArrowVisibility;
+			}
+			return next;
+		}
+		if (el.type === 'tabheader') {
+			const x = propNumber('thX');
+			const y = propNumber('thY');
+			const w = propNumber('thW');
+			let h = propNumber('thH');
+			const name = propField('thName').value;
+			const rawCaps = propField('thCaptions').value;
+			const captions = rawCaps === '' ? [] : rawCaps.split('\n');
+			const currentTab = propNumber('thCurrent');
+			const transparent = (propField('thTransparent') as HTMLInputElement).checked;
+			const drawBorder = (propField('thDrawBorder') as HTMLInputElement).checked;
+			if (
+				x === undefined ||
+				y === undefined ||
+				currentTab === undefined ||
+				!Number.isFinite(x) ||
+				!Number.isFinite(y) ||
+				!Number.isFinite(currentTab) ||
+				(w !== undefined && (!Number.isFinite(w) || !(w >= 0))) ||
+				(h !== undefined && (!Number.isFinite(h) || !(h >= 0))) ||
+				/[[\];]/.test(name)
+			)
+				return undefined;
+			// 7-arg syntax requires H whenever W is set
+			if (w !== undefined && h === undefined) h = 0.7;
+			const next: FormspecElement = {
+				type: 'tabheader',
+				x,
+				y,
+				name,
+				captions,
+				currentTab: Math.trunc(currentTab),
+			};
+			if (w !== undefined) next.w = w;
+			if (h !== undefined) next.h = h;
+			if (
+				h !== undefined ||
+				transparent ||
+				!drawBorder ||
+				el.transparent !== undefined ||
+				el.drawBorder !== undefined
+			) {
+				next.transparent = transparent;
+				next.drawBorder = drawBorder;
 			}
 			return next;
 		}
@@ -2844,6 +2960,24 @@ const SAMPLE = [
 		const el = i === null ? null : layout.elements[i];
 		const sb = i === null ? null : scrollbarOf(i);
 		const part = sb ? scrollbarPartAt(sb, p.x, p.y) : null;
+		if (i !== null && el?.kind === 'tabheader') {
+			const hit = tabheaderPartAt(el, p.x, p.y);
+			if (hit) {
+				if (hit.kind === 'left' && el.scrollLeft?.enabled) {
+					tabScrollOverrides.set(i, Math.max(0, el.scrollIndex - 1));
+					relayout();
+				} else if (hit.kind === 'right' && el.scrollRight?.enabled) {
+					tabScrollOverrides.set(i, Math.min(el.element.captions.length - 1, el.scrollIndex + 1));
+					relayout();
+				} else if (hit.kind === 'tab' && hit.index !== el.activeIndex) {
+					tabActiveOverrides.set(i, hit.index);
+					// Let calculateScrollIndexFromActive re-center if tabs overflow
+					tabScrollOverrides.delete(i);
+					relayout();
+				}
+				return;
+			}
+		}
 		if (i !== null && sb && part) {
 			// GUIScrollBar: arrows step, the thumb drags, the track jumps there and drags from its middle
 			if (part === 'up') scrollTo(i, sb.pos - sb.smallStep);
@@ -2941,6 +3075,8 @@ const SAMPLE = [
 		previewFocus = undefined;
 		checkboxOverrides.clear();
 		scrollPositions.clear();
+		tabActiveOverrides.clear();
+		tabScrollOverrides.clear();
 		scrollDrag = null;
 		pointer = null;
 		tooltipShown = false;
@@ -2996,6 +3132,8 @@ const SAMPLE = [
 		previewFocus = undefined;
 		checkboxOverrides.clear();
 		scrollPositions.clear();
+		tabActiveOverrides.clear();
+		tabScrollOverrides.clear();
 		scrollDrag = null;
 		editHovered = null;
 		hoveredHandle = null;

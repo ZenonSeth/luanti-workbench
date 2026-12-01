@@ -486,3 +486,51 @@ describe('container elements', () => {
 		]);
 	});
 });
+
+describe('tabheader', () => {
+	it('parses and round-trips 4-arg, 6-arg, 7-arg (H), and 7-arg (W,H) forms', () => {
+		const cases = [
+			'tabheader[0,0;t1;One,Two\\, too;1]',
+			'tabheader[0,0;t2;One,Two;2;false;true]',
+			'tabheader[0.5,3;0.8;t3;Alpha,Beta;1;true;false]',
+			'tabheader[0.5,5;7,0.7;t4;One,Two,Three;2;false;true]',
+		];
+		for (const line of cases) {
+			const src = `formspec_version[6]\nsize[10,6]\n${line}`;
+			const { formspec, diagnostics } = parseFormspec(src);
+			expect(diagnostics).toEqual([]);
+			expect(serializeFormspec(formspec)).toBe(src);
+		}
+		const r4 = parseFormspec(`formspec_version[6]${cases[0]}`).formspec
+			.elements[0];
+		expect(r4).toEqual({
+			type: 'tabheader',
+			x: 0,
+			y: 0,
+			name: 't1',
+			captions: ['One', 'Two, too'],
+			currentTab: 1,
+		});
+		const r7h = parseFormspec(`formspec_version[6]${cases[2]}`).formspec
+			.elements[0];
+		expect(r7h).toEqual({
+			type: 'tabheader',
+			x: 0.5,
+			y: 3,
+			h: 0.8,
+			name: 't3',
+			captions: ['Alpha', 'Beta'],
+			currentTab: 1,
+			transparent: true,
+			drawBorder: false,
+		});
+	});
+
+	it('rejects 5-argument tabheader as invalid', () => {
+		const { formspec, diagnostics } = parseFormspec(
+			'formspec_version[6]tabheader[0,0;t;One,Two;1;true]',
+		);
+		expect(formspec.elements[0].type).toBe('raw');
+		expect(diagnostics[0]?.level).toBe('error');
+	});
+});

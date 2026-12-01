@@ -22,6 +22,7 @@ import {
 	type LabelElement,
 	type PwdfieldElement,
 	type ScrollbarElement,
+	type TabheaderElement,
 	type TextareaElement,
 	type TextlistElement,
 	type VertlabelElement,
@@ -182,6 +183,26 @@ export interface ScrollbarElementLayout {
 	scrollbar: ScrollbarLayout;
 }
 
+export interface TabItemLayout {
+	index: number;
+	caption: string;
+	rect: Rect;
+	active: boolean;
+}
+
+export interface TabheaderLayout {
+	kind: 'tabheader';
+	element: TabheaderElement;
+	rect: Rect;
+	clip: Rect;
+	tabs: TabItemLayout[];
+	activeIndex: number;
+	scrollIndex: number;
+	scrollLeft: { rect: Rect; enabled: boolean } | null;
+	scrollRight: { rect: Rect; enabled: boolean } | null;
+	drawBorder: boolean;
+}
+
 /** Draws nothing; `members` are the elements it offsets, container_end excluded */
 export interface ContainerLayout {
 	kind: 'container';
@@ -203,6 +224,7 @@ export type ElementLayout =
 	| CheckboxLayout
 	| AreaTooltipLayout
 	| ScrollbarElementLayout
+	| TabheaderLayout
 	| ContainerLayout;
 
 export interface Layout {
@@ -941,9 +963,147 @@ function bgcolorState(
 export interface LayoutOptions {
 	/** Scroll position in px of a textarea or textlist, by element index; the form's own start otherwise */
 	scroll?: ReadonlyMap<number, number>;
+	/** Active tab override (0-based) per tabheader element index */
+	activeTab?: ReadonlyMap<number, number>;
+	/** First visible tab index per tabheader element index */
+	tabScroll?: ReadonlyMap<number, number>;
 	/** Fullscreen bg from formspec_fullscreen_bg_opacity / _color */
 	fullscreenBg?: Color;
 	measure?: MeasureChar;
+}
+
+const TAB_EXTRA_WIDTH = 20;
+
+function layoutTabheader(
+	el: TabheaderElement,
+	imgsize: number,
+	btnHeight: number,
+	font: FontMetrics,
+	screen: Screen,
+	form: Rect,
+	screenRect: Rect,
+	activeOverride?: number,
+	scrollOverride?: number,
+): TabheaderLayout {
+	const tabHeight =
+		el.h !== undefined ? Math.trunc(f(f(el.h) * imgsize)) : btnHeight * 2;
+	const x = form.x1 + Math.trunc(f(f(el.x) * imgsize));
+	const y = form.y1 + Math.trunc(f(f(el.y) * imgsize)) - tabHeight;
+	const w =
+		el.w !== undefined ? Math.trunc(f(f(el.w) * imgsize)) : form.x2 - form.x1;
+	const rect: Rect = { x1: x, y1: y, x2: x + w, y2: y + tabHeight };
+	const clip = intersect(rect, screenRect);
+
+	const widths = el.captions.map(
+		(c) => textDimension(font, c).width + TAB_EXTRA_WIDTH,
+	);
+	let activeIndex = -1;
+	if (el.captions.length > 0) {
+		const raw =
+			activeOverride !== undefined ? activeOverride : el.currentTab - 1;
+		activeIndex = raw >= 0 && raw < el.captions.length ? raw : 0;
+	}
+
+	const buttonSize = Math.min(Math.trunc(f(15 * skinScale(screen))), tabHeight);
+	const buttonHeight = tabHeight - 2 >= 0 ? tabHeight - 2 : tabHeight;
+	const buttonX = rect.x1 + w - Math.trunc(f(2.5 * buttonSize)) - 1;
+	const buttonY =
+		rect.y1 + 2 + Math.trunc(tabHeight / 2) - Math.trunc(buttonHeight / 2);
+	const leftRect: Rect = {
+		x1: buttonX,
+		y1: buttonY,
+		x2: buttonX + buttonSize,
+		y2: buttonY + buttonHeight,
+	};
+	const rightRect: Rect = {
+		x1: buttonX + buttonSize + 1,
+		y1: buttonY,
+		x2: buttonX + buttonSize * 2 + 1,
+		y2: buttonY + buttonHeight,
+	};
+
+	const needScroll = (startIndex: number, withButtons: boolean) => {
+		let pos = rect.x1 + 2;
+		const rightLimit = withButtons ? leftRect.x1 - 2 : rect.x2;
+		for (let i = startIndex; i < widths.length; i++) {
+			pos += widths[i];
+			if (pos > rightLimit) return { needed: true, rightmost: pos };
+		}
+		return { needed: false, rightmost: pos };
+	};
+
+	const overflow = needScroll(0, false).needed;
+	let scrollIndex = 0;
+	if (scrollOverride !== undefined && widths.length > 0) {
+		scrollIndex = Math.max(0, Math.min(scrollOverride, widths.length - 1));
+	} else if (overflow && activeIndex >= 0) {
+		const posLeft = rect.x1 + 2;
+		const posRight = leftRect.x1 - 2;
+		let posCl = Math.trunc((posLeft + posRight) / 2);
+		let idx = activeIndex;
+		for (; idx > 0; idx--) {
+			let len = widths[idx];
+			if (idx === activeIndex) len = Math.trunc(len / 2);
+			if (posCl - len < posLeft) break;
+			posCl -= len;
+		}
+		if (idx > 0) {
+			const res = needScroll(idx, true);
+			if (!res.needed) {
+				let posRr = res.rightmost;
+				for (idx--; idx > 0; idx--) {
+					posRr += widths[idx];
+					if (posRr > posRight) break;
+				}
+				idx += 1;
+			}
+		}
+		scrollIndex = idx;
+	}
+
+	const scrollControl = overflow || scrollIndex > 0;
+	const tabs: TabItemLayout[] = [];
+	let pos = rect.x1 + 2;
+	let needRightScroll = false;
+	for (let i = scrollIndex; i < el.captions.length && !needRightScroll; i++) {
+		let len = widths[i];
+		if (scrollControl) {
+			const space = leftRect.x1 - 2 - pos;
+			if (space < len) {
+				needRightScroll = true;
+				len = Math.max(0, space);
+			}
+		}
+		tabs.push({
+			index: i,
+			caption: el.captions[i],
+			rect: {
+				x1: pos,
+				y1: rect.y1 + 2,
+				x2: pos + len,
+				y2: rect.y1 + 2 + tabHeight,
+			},
+			active: i === activeIndex,
+		});
+		pos += len;
+	}
+
+	return {
+		kind: 'tabheader',
+		element: el,
+		rect,
+		clip,
+		tabs,
+		activeIndex,
+		scrollIndex,
+		scrollLeft: scrollControl
+			? { rect: leftRect, enabled: scrollIndex > 0 }
+			: null,
+		scrollRight: scrollControl
+			? { rect: rightRect, enabled: needRightScroll }
+			: null,
+		drawBorder: el.drawBorder !== false,
+	};
 }
 
 export function layoutFormspec(
@@ -1142,6 +1302,19 @@ export function layoutFormspec(
 					clip: intersect(rect, clipNow()),
 					scrollbar,
 				};
+			}
+			if (el.type === 'tabheader') {
+				return layoutTabheader(
+					el,
+					imgsize,
+					btnHeight,
+					font,
+					screen,
+					form,
+					screenRect,
+					options.activeTab?.get(i),
+					options.tabScroll?.get(i),
+				);
 			}
 			if (el.type === 'tooltip') {
 				if (el.mode === 'area')
@@ -1385,10 +1558,46 @@ export function elementAt(layout: Layout, x: number, y: number): number | null {
 				el?.kind === 'textarea' ||
 				el?.kind === 'textlist' ||
 				el?.kind === 'checkbox' ||
-				el?.kind === 'scrollbar') &&
+				el?.kind === 'scrollbar' ||
+				el?.kind === 'tabheader') &&
 			pointInside(el.clip, x, y)
 		)
 			return i;
+	}
+	return null;
+}
+
+export type TabheaderHit =
+	| { kind: 'left' }
+	| { kind: 'right' }
+	| { kind: 'tab'; index: number };
+
+/** Hit-test a tabheader's scroll buttons and tabs */
+export function tabheaderPartAt(
+	th: TabheaderLayout,
+	x: number,
+	y: number,
+): TabheaderHit | null {
+	if (!pointInside(th.clip, x, y)) return null;
+	if (th.scrollLeft && pointInside(th.scrollLeft.rect, x, y)) {
+		return { kind: 'left' };
+	}
+	if (th.scrollRight && pointInside(th.scrollRight.rect, x, y)) {
+		return { kind: 'right' };
+	}
+	// Active tab is drawn over neighbors, so check it first
+	for (const t of th.tabs) {
+		if (!t.active) continue;
+		const expanded = {
+			x1: t.rect.x1 - 2,
+			y1: th.rect.y1,
+			x2: t.rect.x2 + 2,
+			y2: th.rect.y2,
+		};
+		if (pointInside(expanded, x, y)) return { kind: 'tab', index: t.index };
+	}
+	for (const t of th.tabs) {
+		if (pointInside(t.rect, x, y)) return { kind: 'tab', index: t.index };
 	}
 	return null;
 }
@@ -1413,7 +1622,8 @@ export function tooltipAt(
 				el?.kind === 'textarea' ||
 				el?.kind === 'textlist' ||
 				el?.kind === 'checkbox' ||
-				el?.kind === 'scrollbar') &&
+				el?.kind === 'scrollbar' ||
+				el?.kind === 'tabheader') &&
 			el.element.name
 		) {
 			const spec = layout.nameTooltips[el.element.name];
@@ -1492,6 +1702,7 @@ export function editBox(layout: Layout, i: number): Rect | null {
 		el.kind === 'textlist' ||
 		el.kind === 'checkbox' ||
 		el.kind === 'scrollbar' ||
+		el.kind === 'tabheader' ||
 		el.kind === 'tooltip'
 	)
 		return isEmpty(el.clip) ? null : el.clip;

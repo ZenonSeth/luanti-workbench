@@ -103,6 +103,26 @@ export function serializeElement(el: Element): string {
 			if (el.arrows !== undefined) opts.push(`arrows=${el.arrows}`);
 			return `scrollbaroptions[${opts.join(';')}]`;
 		}
+		case 'tabheader': {
+			const pos = `${formatNumber(el.x)},${formatNumber(el.y)}`;
+			const caps = el.captions.map((c) => formspecEscape(c)).join(',');
+			const tab = String(Math.trunc(el.currentTab));
+			if (el.h !== undefined) {
+				const geom =
+					el.w !== undefined
+						? `${formatNumber(el.w)},${formatNumber(el.h)}`
+						: formatNumber(el.h);
+				const trans = el.transparent ? 'true' : 'false';
+				const border = el.drawBorder === false ? 'false' : 'true';
+				return `tabheader[${pos};${geom};${el.name};${caps};${tab};${trans};${border}]`;
+			}
+			if (el.transparent !== undefined || el.drawBorder !== undefined) {
+				const trans = el.transparent ? 'true' : 'false';
+				const border = el.drawBorder === false ? 'false' : 'true';
+				return `tabheader[${pos};${el.name};${caps};${tab};${trans};${border}]`;
+			}
+			return `tabheader[${pos};${el.name};${caps};${tab}]`;
+		}
 		case 'raw':
 			return `${el.name}[${el.body}]`;
 	}

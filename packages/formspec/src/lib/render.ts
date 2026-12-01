@@ -10,6 +10,7 @@ import {
 	type Layout,
 	type Rect,
 	skinScale,
+	type TabheaderLayout,
 	type TextareaLayout,
 	type TextBlock,
 	type TextlistLayout,
@@ -197,29 +198,141 @@ function drawScrollbar(
 	for (const [button, rows] of arrows) {
 		if (!button) continue;
 		buttonPane(ctx, button, clip, colors, false);
-		const cx = Math.trunc((button.x1 + button.x2) / 2);
-		const cy = Math.trunc((button.y1 + button.y2) / 2);
-		const spriteW = rows[0].length;
-		const spriteH = rows.length;
-		const x0 = cx - Math.trunc((spriteW * k) / 2);
-		const y0 = cy - Math.trunc((spriteH * k) / 2);
-		rows.forEach((row, dy) => {
-			for (let dx = 0; dx < row.length; dx++) {
-				if (row[dx] !== '#') continue;
-				const x = x0 + dx * k;
-				const y = y0 + dy * k;
-				fill(
-					ctx,
-					SKIN.WINDOW_SYMBOL,
-					{ x1: x, y1: y, x2: x + k, y2: y + k },
-					clip,
-				);
-			}
-		});
+		drawArrowSprite(ctx, button, clip, rows, SKIN.WINDOW_SYMBOL, k);
 	}
 }
 
-/** StaticText::draw, then CGUITTFont::draw with the 1px shadow */
+function drawArrowSprite(
+	ctx: CanvasRenderingContext2D,
+	button: Rect,
+	clip: Rect,
+	rows: readonly string[],
+	color: Color,
+	k: number,
+) {
+	const cx = Math.trunc((button.x1 + button.x2) / 2);
+	const cy = Math.trunc((button.y1 + button.y2) / 2);
+	const spriteW = rows[0].length;
+	const spriteH = rows.length;
+	const x0 = cx - Math.trunc((spriteW * k) / 2);
+	const y0 = cy - Math.trunc((spriteH * k) / 2);
+	rows.forEach((row, dy) => {
+		for (let dx = 0; dx < row.length; dx++) {
+			if (row[dx] !== '#') continue;
+			const x = x0 + dx * k;
+			const y = y0 + dy * k;
+			fill(ctx, color, { x1: x, y1: y, x2: x + k, y2: y + k }, clip);
+		}
+	});
+}
+
+/** CGUISkin::drawColored3DTabButton (EGUIA_UPPERLEFT) */
+function drawTabButton(ctx: CanvasRenderingContext2D, r: Rect, clip: Rect) {
+	fill(
+		ctx,
+		SKIN.HIGH_LIGHT_3D,
+		{ x1: r.x1 + 1, y1: r.y1, x2: r.x2 - 2, y2: r.y1 + 1 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.HIGH_LIGHT_3D,
+		{ x1: r.x1, y1: r.y1 + 1, x2: r.x1 + 1, y2: r.y2 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.FACE_3D,
+		{ x1: r.x1 + 1, y1: r.y1 + 1, x2: r.x2 - 2, y2: r.y2 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.SHADOW_3D,
+		{ x1: r.x2 - 2, y1: r.y1 + 1, x2: r.x2 - 1, y2: r.y2 },
+		clip,
+	);
+	fill(
+		ctx,
+		SKIN.DARK_SHADOW_3D,
+		{ x1: r.x2 - 1, y1: r.y1 + 2, x2: r.x2, y2: r.y2 },
+		clip,
+	);
+}
+
+/** CGUITabControl::draw */
+function drawTabheader(
+	ctx: CanvasRenderingContext2D,
+	layout: Layout,
+	th: TabheaderLayout,
+) {
+	if (th.clip.x2 <= th.clip.x1 || th.clip.y2 <= th.clip.y1) return;
+	if (th.tabs.length === 0) {
+		fill(ctx, SKIN.HIGH_LIGHT_3D, th.rect, th.clip);
+	}
+	let activeTab: (typeof th.tabs)[number] | null = null;
+	for (const tab of th.tabs) {
+		if (tab.active) {
+			activeTab = tab;
+			continue;
+		}
+		drawTabButton(ctx, tab.rect, th.clip);
+		drawTextBlock(
+			ctx,
+			layout.font,
+			{
+				rect: tab.rect,
+				clip: intersect(tab.rect, th.clip),
+				text: tab.caption,
+				halign: 'center',
+				valign: 'center',
+			},
+			SKIN.BUTTON_TEXT,
+		);
+	}
+	if (activeTab) {
+		const activeRect: Rect = {
+			x1: activeTab.rect.x1 - 2,
+			y1: th.rect.y1,
+			x2: activeTab.rect.x2 + 2,
+			y2: activeTab.rect.y2,
+		};
+		drawTabButton(ctx, activeRect, th.clip);
+		drawTextBlock(
+			ctx,
+			layout.font,
+			{
+				rect: activeRect,
+				clip: intersect(activeRect, th.clip),
+				text: activeTab.caption,
+				halign: 'center',
+				valign: 'center',
+			},
+			SKIN.BUTTON_TEXT,
+		);
+	}
+	if (th.drawBorder) {
+		fill(
+			ctx,
+			SKIN.SHADOW_3D,
+			{ x1: th.rect.x1, y1: th.rect.y2 - 1, x2: th.rect.x2, y2: th.rect.y2 },
+			th.clip,
+		);
+	}
+	const scale = skinScale(layout.screen);
+	const k = Math.max(Math.floor(scale), 1);
+	const colors = buttonColors('default');
+	for (const [btn, rows] of [
+		[th.scrollLeft, ARROW_SPRITES.left],
+		[th.scrollRight, ARROW_SPRITES.right],
+	] as const) {
+		if (!btn) continue;
+		buttonPane(ctx, btn.rect, th.clip, colors, false);
+		if (btn.enabled) {
+			drawArrowSprite(ctx, btn.rect, th.clip, rows, SKIN.WINDOW_SYMBOL, k);
+		}
+	}
+}
 function drawTextBlock(
 	ctx: CanvasRenderingContext2D,
 	font: FontMetrics,
@@ -532,6 +645,7 @@ export function renderFormspec(
 		else if (el?.kind === 'textlist') drawTextlist(ctx, layout, el);
 		else if (el?.kind === 'scrollbar')
 			drawScrollbar(ctx, el.scrollbar, el.clip, skinScale(layout.screen));
+		else if (el?.kind === 'tabheader') drawTabheader(ctx, layout, el);
 		else if (el?.kind === 'checkbox')
 			drawCheckbox(
 				ctx,

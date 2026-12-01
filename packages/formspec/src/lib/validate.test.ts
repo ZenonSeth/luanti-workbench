@@ -127,6 +127,13 @@ describe('scroll_container validation', () => {
 			'scrollbaroptions: non-positive thumbsize resets to 1',
 		]);
 	});
+
+	it('validates tabheader name and current_tab bounds', () => {
+		expect(messages('tabheader[0,0;;One,Two;5]')).toEqual([
+			'tabheader: element name is empty',
+			'tabheader: current_tab 5 is outside 1..2',
+		]);
+	});
 });
 
 describe('diagnosticSeverity and diagnosticSummary', () => {

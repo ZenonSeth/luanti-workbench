@@ -18,12 +18,25 @@ export function validateFormspec(result: ParseResult): Diagnostic[] {
 			el.type === 'pwdfield' ||
 			el.type === 'textlist' ||
 			el.type === 'checkbox' ||
-			el.type === 'scrollbar'
+			el.type === 'scrollbar' ||
+			el.type === 'tabheader'
 		) {
 			if (!el.name) {
 				diagnostics.push({
 					level: 'error',
 					message: `${el.type}: element name is empty`,
+					start: range.start,
+					end: range.end,
+				});
+			}
+			if (
+				el.type === 'tabheader' &&
+				el.captions.length > 0 &&
+				(el.currentTab < 1 || el.currentTab > el.captions.length)
+			) {
+				diagnostics.push({
+					level: 'warning',
+					message: `tabheader: current_tab ${el.currentTab} is outside 1..${el.captions.length}`,
 					start: range.start,
 					end: range.end,
 				});
