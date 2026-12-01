@@ -88,6 +88,21 @@ export function serializeElement(el: Element): string {
 		}
 		case 'container_end':
 			return el.scroll ? 'scroll_container_end[]' : 'container_end[]';
+		case 'scrollbar':
+			return `scrollbar[${formatNumber(el.x)},${formatNumber(el.y)};${formatNumber(el.w)},${formatNumber(el.h)};${el.orientation};${el.name};${Math.trunc(el.value)}]`;
+		case 'scrollbaroptions': {
+			const opts: string[] = [];
+			if (el.min !== undefined) opts.push(`min=${Math.trunc(el.min)}`);
+			if (el.max !== undefined) opts.push(`max=${Math.trunc(el.max)}`);
+			if (el.smallstep !== undefined)
+				opts.push(`smallstep=${Math.trunc(el.smallstep)}`);
+			if (el.largestep !== undefined)
+				opts.push(`largestep=${Math.trunc(el.largestep)}`);
+			if (el.thumbsize !== undefined)
+				opts.push(`thumbsize=${Math.trunc(el.thumbsize)}`);
+			if (el.arrows !== undefined) opts.push(`arrows=${el.arrows}`);
+			return `scrollbaroptions[${opts.join(';')}]`;
+		}
 		case 'raw':
 			return `${el.name}[${el.body}]`;
 	}

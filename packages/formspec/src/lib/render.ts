@@ -183,19 +183,26 @@ function drawScrollbar(
 	fill(ctx, SKIN.SCROLLBAR, sb.rect, clip);
 	const colors = buttonColors('default');
 	if (sb.thumb) buttonPane(ctx, sb.thumb, clip, colors, false);
-	// GUIButton::drawSprite scales the 7x10 sprite by floor(skin scale)
+	// GUIButton::drawSprite scales the sprite by floor(skin scale)
 	const k = Math.max(Math.floor(scale), 1);
-	const arrows = [
-		[sb.up, ARROW_SPRITES.up],
-		[sb.down, ARROW_SPRITES.down],
-	] as const;
+	const arrows: readonly [Rect | null, readonly string[]][] = sb.horizontal
+		? [
+				[sb.up, ARROW_SPRITES.left],
+				[sb.down, ARROW_SPRITES.right],
+			]
+		: [
+				[sb.up, ARROW_SPRITES.up],
+				[sb.down, ARROW_SPRITES.down],
+			];
 	for (const [button, rows] of arrows) {
 		if (!button) continue;
 		buttonPane(ctx, button, clip, colors, false);
 		const cx = Math.trunc((button.x1 + button.x2) / 2);
 		const cy = Math.trunc((button.y1 + button.y2) / 2);
-		const x0 = cx - Math.trunc((7 * k) / 2);
-		const y0 = cy - Math.trunc((10 * k) / 2);
+		const spriteW = rows[0].length;
+		const spriteH = rows.length;
+		const x0 = cx - Math.trunc((spriteW * k) / 2);
+		const y0 = cy - Math.trunc((spriteH * k) / 2);
 		rows.forEach((row, dy) => {
 			for (let dx = 0; dx < row.length; dx++) {
 				if (row[dx] !== '#') continue;
@@ -523,6 +530,8 @@ export function renderFormspec(
 		else if (el?.kind === 'textarea')
 			drawTextarea(ctx, layout, el, i === focused);
 		else if (el?.kind === 'textlist') drawTextlist(ctx, layout, el);
+		else if (el?.kind === 'scrollbar')
+			drawScrollbar(ctx, el.scrollbar, el.clip, skinScale(layout.screen));
 		else if (el?.kind === 'checkbox')
 			drawCheckbox(
 				ctx,

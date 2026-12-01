@@ -438,4 +438,51 @@ describe('container elements', () => {
 			'container: expected X,Y',
 		);
 	});
+
+	it('parses scrollbar and scrollbaroptions and round-trips them', () => {
+		const src = [
+			'formspec_version[6]',
+			'size[8,6]',
+			'scrollbaroptions[min=10;max=200;smallstep=5;largestep=25;thumbsize=15;arrows=hide]',
+			'scrollbar[7,1;0.5,4;vertical;sb;42]',
+		].join('\n');
+		const { formspec, diagnostics } = parseFormspec(src);
+		expect(diagnostics).toEqual([]);
+		expect(formspec.elements[0]).toEqual({
+			type: 'scrollbaroptions',
+			min: 10,
+			max: 200,
+			smallstep: 5,
+			largestep: 25,
+			thumbsize: 15,
+			arrows: 'hide',
+		});
+		expect(formspec.elements[1]).toEqual({
+			type: 'scrollbar',
+			x: 7,
+			y: 1,
+			w: 0.5,
+			h: 4,
+			orientation: 'vertical',
+			name: 'sb',
+			value: 42,
+		});
+		expect(serializeFormspec(formspec)).toBe(src);
+	});
+
+	it('warns on unknown or malformed scrollbaroptions entries', () => {
+		const { formspec, diagnostics } = parseFormspec(
+			'formspec_version[6]scrollbaroptions[min=5;bogus;foo=1;arrows=weird]',
+		);
+		expect(formspec.elements[0]).toEqual({
+			type: 'scrollbaroptions',
+			min: 5,
+			arrows: 'default',
+		});
+		expect(diagnostics.map((d) => d.message)).toEqual([
+			'scrollbaroptions: invalid option syntax "bogus"',
+			'scrollbaroptions: unknown option "foo"',
+			'scrollbaroptions: unknown arrows value "weird", using default',
+		]);
+	});
 });

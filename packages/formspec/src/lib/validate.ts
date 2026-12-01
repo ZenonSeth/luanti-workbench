@@ -17,12 +17,50 @@ export function validateFormspec(result: ParseResult): Diagnostic[] {
 			isButtonElement(el) ||
 			el.type === 'pwdfield' ||
 			el.type === 'textlist' ||
-			el.type === 'checkbox'
+			el.type === 'checkbox' ||
+			el.type === 'scrollbar'
 		) {
 			if (!el.name) {
 				diagnostics.push({
 					level: 'error',
 					message: `${el.type}: element name is empty`,
+					start: range.start,
+					end: range.end,
+				});
+			}
+			if (
+				el.type === 'scrollbar' &&
+				el.orientation !== 'vertical' &&
+				el.orientation !== 'horizontal'
+			) {
+				diagnostics.push({
+					level: 'warning',
+					message: `scrollbar: orientation "${el.orientation}" is not vertical or horizontal (treated as horizontal)`,
+					start: range.start,
+					end: range.end,
+				});
+			}
+		} else if (el.type === 'scrollbaroptions') {
+			if (el.smallstep !== undefined && el.smallstep < 0) {
+				diagnostics.push({
+					level: 'warning',
+					message: 'scrollbaroptions: negative smallstep resets to 10',
+					start: range.start,
+					end: range.end,
+				});
+			}
+			if (el.largestep !== undefined && el.largestep < 0) {
+				diagnostics.push({
+					level: 'warning',
+					message: 'scrollbaroptions: negative largestep resets to 100',
+					start: range.start,
+					end: range.end,
+				});
+			}
+			if (el.thumbsize !== undefined && el.thumbsize <= 0) {
+				diagnostics.push({
+					level: 'warning',
+					message: 'scrollbaroptions: non-positive thumbsize resets to 1',
 					start: range.start,
 					end: range.end,
 				});
@@ -84,9 +122,12 @@ export function validateFormspec(result: ParseResult): Diagnostic[] {
 
 	const scrollbars = new Set<string>();
 	for (const el of elements) {
-		if (el.type !== 'raw' || el.name !== 'scrollbar') continue;
-		const name = el.body.split(';')[3];
-		if (name !== undefined) scrollbars.add(name);
+		if (el.type === 'scrollbar') {
+			if (el.name) scrollbars.add(el.name);
+		} else if (el.type === 'raw' && el.name === 'scrollbar') {
+			const name = el.body.split(';')[3];
+			if (name !== undefined) scrollbars.add(name);
+		}
 	}
 	for (let i = 0; i < elements.length; i++) {
 		const el = elements[i];

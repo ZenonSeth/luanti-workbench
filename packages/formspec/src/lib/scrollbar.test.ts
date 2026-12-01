@@ -47,6 +47,57 @@ describe('layoutScrollbar', () => {
 		const sb = layoutScrollbar(rect, { ...range, pageSize: 100000 }, 0);
 		expect(sb.thumbHeight).toBe(21);
 	});
+
+	it('lays out a horizontal bar with left/right arrows and supports non-zero min', () => {
+		const hrect = { x1: 100, y1: 200, x2: 300, y2: 220 };
+		const sb = layoutScrollbar(
+			hrect,
+			{
+				min: 10,
+				max: 110,
+				pageSize: 400,
+				smallStep: 5,
+				largeStep: 20,
+				horizontal: true,
+			},
+			60,
+		);
+		expect(sb.horizontal).toBe(true);
+		expect(sb.up).toEqual({ x1: 100, y1: 200, x2: 120, y2: 220 });
+		expect(sb.down).toEqual({ x1: 280, y1: 200, x2: 300, y2: 220 });
+		expect(sb.thumb?.y1).toBe(200);
+		expect(sb.thumb?.y2).toBe(220);
+		expect(sb.thumbHeight).toBe(80);
+		// Midpoint of 10..110 puts thumb centered in 120..280 -> 160..240
+		expect(sb.thumb).toEqual({ x1: 160, y1: 200, x2: 240, y2: 220 });
+		expect(scrollbarPartAt(sb, 110, 210)).toBe('up');
+		expect(scrollbarPartAt(sb, 290, 210)).toBe('down');
+		expect(scrollbarPartAt(sb, 200, 210)).toBe('thumb');
+		expect(scrollbarPartAt(sb, 130, 210)).toBe('track');
+		expect(scrollPosAtMouse(sb, 200)).toBe(60);
+		expect(scrollPosAtMouse(sb, 160, 0)).toBe(60);
+	});
+
+	it('honors arrows=show and arrows=hide overrides', () => {
+		const short = { x1: 0, y1: 0, x2: 20, y2: 60 };
+		expect(
+			layoutScrollbar(short, { ...range, arrows: 'show' }, 0).borderSize,
+		).toBe(20);
+		expect(
+			layoutScrollbar(rect, { ...range, arrows: 'hide' }, 0).borderSize,
+		).toBe(0);
+		expect(
+			layoutScrollbar(rect, { ...range, arrows: 'hide' }, 0).up,
+		).toBeNull();
+	});
+
+	it('treats min >= max as zero range with no thumb', () => {
+		const sb = layoutScrollbar(rect, { ...range, min: 50, max: 20 }, 30);
+		expect(sb.min).toBe(50);
+		expect(sb.max).toBe(50);
+		expect(sb.pos).toBe(50);
+		expect(sb.thumb).toBeNull();
+	});
 });
 
 describe('scrollbarPartAt and scrollPosAtMouse', () => {
@@ -70,9 +121,11 @@ describe('scrollbarPartAt and scrollPosAtMouse', () => {
 });
 
 describe('clampScroll', () => {
-	it('keeps the position within 0..max', () => {
+	it('keeps the position within min..max', () => {
 		expect(clampScroll(-3, 10)).toBe(0);
 		expect(clampScroll(4, 10)).toBe(4);
 		expect(clampScroll(40, 10)).toBe(10);
+		expect(clampScroll(2, 20, 5)).toBe(5);
+		expect(clampScroll(25, 20, 5)).toBe(20);
 	});
 });

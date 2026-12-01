@@ -1,5 +1,6 @@
 // Formspec string -> elements, following GUIFormSpecMenu::regenerateGui and the parse* functions.
 import { parseColor } from './color';
+import type { ArrowVisibility } from './scrollbar';
 import {
 	atof,
 	atoi,
@@ -228,6 +229,30 @@ export interface ContainerEndElement {
 	scroll?: true;
 }
 
+/** scrollbar[X,Y;W,H;orientation;name;value] */
+export interface ScrollbarElement {
+	type: 'scrollbar';
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	/** Verbatim: engine treats 'vertical' as vertical, anything else as horizontal */
+	orientation: string;
+	name: string;
+	value: number;
+}
+
+/** scrollbaroptions[opt1;opt2;...], stateful for following scrollbar[] elements */
+export interface ScrollbarOptionsElement {
+	type: 'scrollbaroptions';
+	min?: number;
+	max?: number;
+	smallstep?: number;
+	largestep?: number;
+	thumbsize?: number;
+	arrows?: ArrowVisibility;
+}
+
 /** Anything the preview does not model, kept verbatim for serializing */
 export interface RawElement {
 	type: 'raw';
@@ -250,6 +275,8 @@ export type Element =
 	| TooltipElement
 	| ContainerElement
 	| ContainerEndElement
+	| ScrollbarElement
+	| ScrollbarOptionsElement
 	| RawElement;
 
 export interface Formspec {
@@ -311,6 +338,8 @@ const SUPPORTED = new Set([
 	'container_end',
 	'scroll_container',
 	'scroll_container_end',
+	'scrollbar',
+	'scrollbaroptions',
 ]);
 
 const HEADER_ELEMENTS = new Set([
@@ -679,6 +708,69 @@ function parseScrollContainer(p: Parser, body: string): boolean {
 	return true;
 }
 
+function parseScrollBar(p: Parser, body: string): boolean {
+	const args = p.args('scrollbar', body, 5, 5);
+	if (!args) return false;
+	const pos = p.vec2('scrollbar', 'position', args[0]);
+	const geom = p.vec2('scrollbar', 'size', args[1]);
+	if (!pos || !geom) return false;
+	p.push({
+		type: 'scrollbar',
+		x: pos.x,
+		y: pos.y,
+		w: geom.x,
+		h: geom.y,
+		orientation: args[2],
+		name: args[3],
+		value: atoi(args[4]),
+	});
+	return true;
+}
+
+function parseScrollBarOptions(p: Parser, body: string): boolean {
+	const el: ScrollbarOptionsElement = { type: 'scrollbaroptions' };
+	if (!body) {
+		p.report('warning', 'scrollbaroptions: empty option list');
+		p.push(el);
+		return true;
+	}
+	const parts = body.split(';');
+	for (const part of parts) {
+		const eq = part.split('=');
+		if (eq.length !== 2) {
+			p.report('warning', `scrollbaroptions: invalid option syntax "${part}"`);
+			continue;
+		}
+		const [key, rawVal] = eq;
+		if (key === 'min') {
+			el.min = atoi(rawVal);
+		} else if (key === 'max') {
+			el.max = atoi(rawVal);
+		} else if (key === 'smallstep') {
+			el.smallstep = atoi(rawVal);
+		} else if (key === 'largestep') {
+			el.largestep = atoi(rawVal);
+		} else if (key === 'thumbsize') {
+			el.thumbsize = atoi(rawVal);
+		} else if (key === 'arrows') {
+			const v = trim(rawVal);
+			if (v === 'hide' || v === 'show' || v === 'default') {
+				el.arrows = v;
+			} else {
+				el.arrows = 'default';
+				p.report(
+					'warning',
+					`scrollbaroptions: unknown arrows value "${v}", using default`,
+				);
+			}
+		} else {
+			p.report('warning', `scrollbaroptions: unknown option "${key}"`);
+		}
+	}
+	p.push(el);
+	return true;
+}
+
 function parseBgcolor(p: Parser, body: string): boolean {
 	const args = p.args('bgcolor', body, 1, 3);
 	if (!args) return false;
@@ -798,6 +890,9 @@ function parseBodyElement(p: Parser, text: string) {
 	else if (name === 'checkbox') handled = parseCheckbox(p, body);
 	else if (name === 'container') handled = parseContainer(p, body);
 	else if (name === 'scroll_container') handled = parseScrollContainer(p, body);
+	else if (name === 'scrollbar') handled = parseScrollBar(p, body);
+	else if (name === 'scrollbaroptions')
+		handled = parseScrollBarOptions(p, body);
 	else if (name === 'container_end' || name === 'scroll_container_end') {
 		p.push(
 			name === 'container_end'

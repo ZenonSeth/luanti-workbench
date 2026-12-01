@@ -11,6 +11,8 @@ import {
 	type LabelElement,
 	type ParseResult,
 	type PwdfieldElement,
+	type ScrollbarElement,
+	type ScrollbarOptionsElement,
 	type SetFocusElement,
 	type TextareaElement,
 	type TextlistElement,
@@ -32,6 +34,8 @@ export interface ElementDefault {
 		| 'textarea'
 		| 'textlist'
 		| 'checkbox'
+		| 'scrollbar'
+		| 'scrollbaroptions'
 		| 'set_focus'
 		| 'tooltip';
 	label: string;
@@ -45,6 +49,8 @@ export interface ElementDefault {
 		| TextareaElement
 		| TextlistElement
 		| CheckboxElement
+		| ScrollbarElement
+		| ScrollbarOptionsElement
 		| SetFocusElement
 		| AreaTooltip;
 }
@@ -200,6 +206,33 @@ export const ELEMENT_DEFAULTS: readonly ElementDefault[] = [
 			name: 'checkbox',
 			label: 'Checkbox',
 			selected: false,
+		},
+	},
+	{
+		key: 'scrollbar',
+		label: 'scrollbar[]',
+		element: {
+			type: 'scrollbar',
+			x: 1,
+			y: 1,
+			w: 0.4,
+			h: 3,
+			orientation: 'vertical',
+			name: 'scroll',
+			value: 0,
+		},
+	},
+	{
+		key: 'scrollbaroptions',
+		label: 'scrollbaroptions[]',
+		element: {
+			type: 'scrollbaroptions',
+			min: 0,
+			max: 1000,
+			smallstep: 10,
+			largestep: 100,
+			thumbsize: 1,
+			arrows: 'default',
 		},
 	},
 	{
@@ -770,7 +803,8 @@ export function elementName(el: Element): string | undefined {
 		el.type === 'pwdfield' ||
 		el.type === 'textarea' ||
 		el.type === 'textlist' ||
-		el.type === 'checkbox'
+		el.type === 'checkbox' ||
+		el.type === 'scrollbar'
 	) {
 		return el.name || undefined;
 	}

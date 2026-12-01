@@ -115,7 +115,8 @@ const SAMPLE = [
 				<code>button</code>, <code>button_exit</code>, <code>button_url</code>, <code>button_url_exit</code>,
 				<code>label</code>, <code>vertlabel</code>, <code>box</code>, <code>field</code>,
 				<code>pwdfield</code>, <code>textarea</code>, <code>textlist</code>, <code>checkbox</code>,
-				<code>set_focus</code>, <code>tooltip</code>, <code>container</code> and <code>scroll_container</code>. Other elements
+				<code>scrollbar</code>, <code>scrollbaroptions</code>, <code>set_focus</code>, <code>tooltip</code>,
+				<code>container</code> and <code>scroll_container</code>. Other elements
 				are listed under the source as not shown yet. Before formspec_version 3 the engine draws boxes behind buttons
 				and labels after everything else.
 			</p>
@@ -124,9 +125,9 @@ const SAMPLE = [
 			<h3 class="mb-1 text-sm font-semibold">Interactive preview</h3>
 			<p class="text-base-content/75">
 				With Edit turned off, elements react to the mouse as in game: buttons light up while hovered and darken while
-				pressed, clicking a field moves focus to it, and clicking a checkbox toggles it. Textareas and textlists scroll
-				with the mouse wheel and their scrollbar (arrows, thumb and track). Labels and vertlabels let the pointer pass
-				through, as in the engine.
+				pressed, clicking a field moves focus to it, and clicking a checkbox toggles it. Textareas, textlists,
+				scrollbars and scroll containers scroll with the mouse wheel and their scrollbar (arrows, thumb and track).
+				Labels and vertlabels let the pointer pass through, as in the engine.
 			</p>
 		</div>
 		<div>
@@ -733,22 +734,116 @@ const SAMPLE = [
 									<option value="horizontal">horizontal</option>
 								</select>
 							</label>
-							<div class="grid grid-cols-2 gap-2">
-								<label class="flex flex-col gap-1">
-									<span class="label text-xs">Scroll factor</span>
-									<input name="cntFactor" type="text" placeholder="0.1" spellcheck="false" class="input input-sm" />
-								</label>
-								<label class="flex flex-col gap-1">
-									<span class="label text-xs">Content padding</span>
-									<input name="cntPad" type="text" spellcheck="false" class="input input-sm" />
-								</label>
-							</div>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Scroll factor</span>
+								<input name="cntFactor" type="text" placeholder="0.1" spellcheck="false" class="input input-sm" />
+							</label>
+							<label
+								class="label mt-1 cursor-pointer gap-2 text-xs"
+								title="Auto-calculate scrollbar min, max, and thumbsize from content size plus padding (overrides scrollbaroptions[])"
+							>
+								<input name="cntAutoSize" type="checkbox" class="checkbox checkbox-xs" />
+								Auto-size scrollbar
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Content padding</span>
+								<input
+									name="cntPad"
+									type="text"
+									placeholder="0"
+									spellcheck="false"
+									class="input input-sm"
+									title="Extra space in formspec units after the last element when auto-sizing"
+								/>
+							</label>
 							<span class="text-xs opacity-60">
-								Clips what it holds to W x H. Needs a scrollbar[] with the same name. The preview does not scroll.
+								Clips what it holds to W x H. Needs a scrollbar[] with the same name. Scrolls when Edit is off.
 							</span>
 						</div>
 						<span class="text-xs opacity-60">
 							Moves everything up to its end element. Drag the outline in the preview to move it.
+						</span>
+					</div>
+
+					<div id="props-scrollbar" class="hidden flex-col gap-2">
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">X</span>
+								<input name="sbX" type="number" step="any" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Y</span>
+								<input name="sbY" type="number" step="any" class="input input-sm" />
+							</label>
+						</div>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">W</span>
+								<input name="sbW" type="number" step="any" min="0" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">H</span>
+								<input name="sbH" type="number" step="any" min="0" class="input input-sm" />
+							</label>
+						</div>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Orientation</span>
+							<select name="sbOrient" class="select select-sm">
+								<option value="vertical">vertical</option>
+								<option value="horizontal">horizontal</option>
+							</select>
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Name</span>
+							<input name="sbName" type="text" spellcheck="false" class="input input-sm font-mono" />
+							<span id="props-sb-name-conflict" class="hidden text-xs text-warning">
+								Another element also uses this name
+							</span>
+						</label>
+						<label class="flex flex-col gap-1">
+							<span class="label text-xs">Value</span>
+							<input name="sbValue" type="number" step="1" class="input input-sm" />
+						</label>
+					</div>
+
+					<div id="props-scrollbaroptions" class="hidden flex-col gap-2">
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Min</span>
+								<input name="sboMin" type="number" step="1" placeholder="0" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Max</span>
+								<input name="sboMax" type="number" step="1" placeholder="1000" class="input input-sm" />
+							</label>
+						</div>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Small step</span>
+								<input name="sboSmall" type="number" step="1" placeholder="10" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Large step</span>
+								<input name="sboLarge" type="number" step="1" placeholder="100" class="input input-sm" />
+							</label>
+						</div>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Thumb size</span>
+								<input name="sboThumb" type="number" step="1" placeholder="1" class="input input-sm" />
+							</label>
+							<label class="flex flex-col gap-1">
+								<span class="label text-xs">Arrows</span>
+								<select name="sboArrows" class="select select-sm">
+									<option value="">(unchanged)</option>
+									<option value="default">default</option>
+									<option value="show">show</option>
+									<option value="hide">hide</option>
+								</select>
+							</label>
+						</div>
+						<span class="text-xs opacity-60">
+							Applies to following scrollbar[] elements. Blank fields keep the previous setting.
 						</span>
 					</div>
 
@@ -991,7 +1086,7 @@ const SAMPLE = [
 		type TooltipElement,
 	} from './lib/parse';
 	import { type CheckboxImages, FONT_FAMILY, renderFormspec } from './lib/render';
-	import { clampScroll, type ScrollbarLayout, scrollbarPartAt, scrollPosAtMouse } from './lib/scrollbar';
+	import { type ArrowVisibility, clampScroll, type ScrollbarLayout, scrollbarPartAt, scrollPosAtMouse } from './lib/scrollbar';
 	import { formatNumber, serializeElement, serializeHeaderElement } from './lib/serialize';
 	import { diagnosticSeverity, diagnosticSummary, validateFormspec } from './lib/validate';
 	import arimoUrl from './assets/Arimo-Regular.ttf?url';
@@ -1039,6 +1134,9 @@ const SAMPLE = [
 	const propsCheckbox = $('#props-checkbox');
 	const propsContainer = $('#props-container');
 	const propsScroll = $('#props-scroll');
+	const propsScrollbar = $('#props-scrollbar');
+	const propsSbNameConflict = $('#props-sb-name-conflict');
+	const propsScrollbarOptions = $('#props-scrollbaroptions');
 	const propsCbNameConflict = $('#props-cb-name-conflict');
 	const propsSetFocus = $('#props-set-focus');
 	const propsTooltip = $('#props-tooltip');
@@ -1200,6 +1298,7 @@ const SAMPLE = [
 	let editHovered: number | null = null;
 	let hoveredHandle: ResizeSide | null = null;
 	let selected: number | null = null;
+	let lastCntSelected: number | null = null;
 	/** A run of whole blocks selected together (selected is its start), or null for one element */
 	let multi: ElementBlock | null = null;
 	/** Where Shift-click extends from */
@@ -1241,7 +1340,8 @@ const SAMPLE = [
 			el.type === 'field' ||
 			el.type === 'pwdfield' ||
 			el.type === 'textarea' ||
-			el.type === 'textlist'
+			el.type === 'textlist' ||
+			el.type === 'scrollbar'
 		)
 			return el;
 		if (el.type === 'tooltip' && el.mode === 'area') return el;
@@ -1719,6 +1819,18 @@ const SAMPLE = [
 				return el.scroll
 					? `scroll ${formatNumber(el.x)}, ${formatNumber(el.y)} (${el.scroll.scrollbar})`
 					: `${formatNumber(el.x)}, ${formatNumber(el.y)}`;
+			case 'scrollbar':
+				return `${el.name || '(no name)'} (${el.orientation})`;
+			case 'scrollbaroptions': {
+				const parts: string[] = [];
+				if (el.min !== undefined) parts.push(`min=${el.min}`);
+				if (el.max !== undefined) parts.push(`max=${el.max}`);
+				if (el.smallstep !== undefined) parts.push(`small=${el.smallstep}`);
+				if (el.largestep !== undefined) parts.push(`large=${el.largestep}`);
+				if (el.thumbsize !== undefined) parts.push(`thumb=${el.thumbsize}`);
+				if (el.arrows !== undefined) parts.push(`arrows=${el.arrows}`);
+				return parts.join(', ') || '(empty)';
+			}
 			case 'raw':
 				return el.body.replace(/\s+/g, ' ');
 			case 'container_end':
@@ -1845,6 +1957,7 @@ const SAMPLE = [
 
 	function syncPropsFields() {
 		const el = selected === null || multi ? undefined : parsed.formspec.elements[selected];
+		if (el?.type !== 'container') lastCntSelected = null;
 		const showEmpty = !el || el.type === 'bgcolor';
 		const runCount = multi ? listedIndices().filter((i) => i >= multi!.start && i <= multi!.end).length : 0;
 		propsEmpty.textContent = multi ? `${runCount} elements selected. Move, Group and Delete act on all of them.` : emptyText;
@@ -1856,6 +1969,8 @@ const SAMPLE = [
 		const showTextlist = el?.type === 'textlist';
 		const showCheckbox = el?.type === 'checkbox';
 		const showContainer = el?.type === 'container';
+		const showScrollbar = el?.type === 'scrollbar';
+		const showScrollbarOptions = el?.type === 'scrollbaroptions';
 		const showSetFocus = el?.type === 'set_focus';
 		const showTooltip = el?.type === 'tooltip';
 		const showElTooltip = supportsAssociatedTooltip(el);
@@ -1876,6 +1991,10 @@ const SAMPLE = [
 		propsCheckbox.classList.toggle('flex', showCheckbox);
 		propsContainer.classList.toggle('hidden', !showContainer);
 		propsContainer.classList.toggle('flex', showContainer);
+		propsScrollbar.classList.toggle('hidden', !showScrollbar);
+		propsScrollbar.classList.toggle('flex', showScrollbar);
+		propsScrollbarOptions.classList.toggle('hidden', !showScrollbarOptions);
+		propsScrollbarOptions.classList.toggle('flex', showScrollbarOptions);
 		propsSetFocus.classList.toggle('hidden', !showSetFocus);
 		propsSetFocus.classList.toggle('flex', showSetFocus);
 		propsTooltip.classList.toggle('hidden', !showTooltip);
@@ -1969,7 +2088,35 @@ const SAMPLE = [
 			if (![...orient.options].some((o) => o.value === want)) orient.add(new Option(want, want));
 			orient.value = want;
 			propField('cntFactor').value = sc?.factor ?? '';
-			propField('cntPad').value = sc?.padding ?? '';
+			const autoSize = sc?.padding !== undefined && sc.padding !== '';
+			(propField('cntAutoSize') as HTMLInputElement).checked = autoSize;
+			const padInput = propField('cntPad') as HTMLInputElement;
+			padInput.disabled = !autoSize;
+			if (autoSize) {
+				padInput.value = sc!.padding!;
+			} else if (selected !== lastCntSelected) {
+				padInput.value = '';
+			}
+			lastCntSelected = selected;
+		} else if (el?.type === 'scrollbar') {
+			propField('sbX').value = formatNumber(el.x);
+			propField('sbY').value = formatNumber(el.y);
+			propField('sbW').value = formatNumber(el.w);
+			propField('sbH').value = formatNumber(el.h);
+			const orient = propField('sbOrient') as HTMLSelectElement;
+			if (![...orient.options].some((o) => o.value === el.orientation))
+				orient.add(new Option(el.orientation, el.orientation));
+			orient.value = el.orientation;
+			propField('sbName').value = el.name;
+			propsSbNameConflict.classList.toggle('hidden', !el.name || !dupNames.has(el.name));
+			propField('sbValue').value = String(Math.trunc(el.value));
+		} else if (el?.type === 'scrollbaroptions') {
+			propField('sboMin').value = el.min === undefined ? '' : String(el.min);
+			propField('sboMax').value = el.max === undefined ? '' : String(el.max);
+			propField('sboSmall').value = el.smallstep === undefined ? '' : String(el.smallstep);
+			propField('sboLarge').value = el.largestep === undefined ? '' : String(el.largestep);
+			propField('sboThumb').value = el.thumbsize === undefined ? '' : String(el.thumbsize);
+			propField('sboArrows').value = el.arrows ?? '';
 		} else if (el?.type === 'tooltip') {
 			const isArea = el.mode === 'area';
 			propsTtArea.classList.toggle('hidden', !isArea);
@@ -2175,7 +2322,9 @@ const SAMPLE = [
 			const h = propNumber('cntH');
 			const scrollbar = propField('cntBar').value;
 			const factor = propField('cntFactor').value.trim();
-			const padding = propField('cntPad').value.trim();
+			const autoSize = (propField('cntAutoSize') as HTMLInputElement).checked;
+			const rawPad = propField('cntPad').value.trim();
+			const padding = autoSize ? rawPad || '0' : '';
 			if (
 				w === undefined ||
 				h === undefined ||
@@ -2194,6 +2343,52 @@ const SAMPLE = [
 				scroll.factor = factor;
 			}
 			return { type: 'container', x, y, scroll };
+		}
+		if (el.type === 'scrollbar') {
+			const x = propNumber('sbX');
+			const y = propNumber('sbY');
+			const w = propNumber('sbW');
+			const h = propNumber('sbH');
+			const name = propField('sbName').value;
+			const value = propNumber('sbValue') ?? 0;
+			const orientation = propField('sbOrient').value;
+			if (
+				x === undefined ||
+				y === undefined ||
+				w === undefined ||
+				h === undefined ||
+				!Number.isFinite(x) ||
+				!Number.isFinite(y) ||
+				!(w >= 0) ||
+				!(h >= 0) ||
+				!Number.isFinite(w) ||
+				!Number.isFinite(h) ||
+				!Number.isFinite(value) ||
+				/[[\];]/.test(name + orientation)
+			)
+				return undefined;
+			return { type: 'scrollbar', x, y, w, h, orientation, name, value: Math.trunc(value) };
+		}
+		if (el.type === 'scrollbaroptions') {
+			const min = propNumber('sboMin');
+			const max = propNumber('sboMax');
+			const smallstep = propNumber('sboSmall');
+			const largestep = propNumber('sboLarge');
+			const thumbsize = propNumber('sboThumb');
+			const arrowsRaw = propField('sboArrows').value;
+			for (const n of [min, max, smallstep, largestep, thumbsize]) {
+				if (n !== undefined && !Number.isFinite(n)) return undefined;
+			}
+			const next: FormspecElement = { type: 'scrollbaroptions' };
+			if (min !== undefined) next.min = Math.trunc(min);
+			if (max !== undefined) next.max = Math.trunc(max);
+			if (smallstep !== undefined) next.smallstep = Math.trunc(smallstep);
+			if (largestep !== undefined) next.largestep = Math.trunc(largestep);
+			if (thumbsize !== undefined) next.thumbsize = Math.trunc(thumbsize);
+			if (arrowsRaw === 'default' || arrowsRaw === 'show' || arrowsRaw === 'hide') {
+				next.arrows = arrowsRaw as ArrowVisibility;
+			}
+			return next;
 		}
 		if (el.type === 'set_focus') {
 			const name = propField('sfName').value;
@@ -2585,16 +2780,37 @@ const SAMPLE = [
 		}
 	}
 
-	/** The scrollbar of a textarea or textlist */
+	/** The scrollbar of a textarea, textlist, or standalone scrollbar */
 	function scrollbarOf(i: number): ScrollbarLayout | null {
 		const el = layout.elements[i];
-		return el?.kind === 'textarea' || el?.kind === 'textlist' ? el.scrollbar : null;
+		return el?.kind === 'textarea' || el?.kind === 'textlist' || el?.kind === 'scrollbar'
+			? el.scrollbar
+			: null;
+	}
+
+	/** Innermost scroll_container containing (x, y) that has a linked scrollbar */
+	function scrollContainerBarAt(x: number, y: number): number | null {
+		let best: number | null = null;
+		let bestDepth = -1;
+		for (let i = 0; i < layout.elements.length; i++) {
+			const el = layout.elements[i];
+			if (el?.kind !== 'container' || !el.area || el.scrollbarIndex === undefined) continue;
+			const r = el.area;
+			if (r.x1 <= x && r.y1 <= y && r.x2 >= x && r.y2 >= y) {
+				const d = structure.depth[i] ?? 0;
+				if (d >= bestDepth) {
+					bestDepth = d;
+					best = el.scrollbarIndex;
+				}
+			}
+		}
+		return best;
 	}
 
 	function scrollTo(i: number, pos: number) {
 		const sb = scrollbarOf(i);
 		if (!sb) return;
-		const next = clampScroll(pos, sb.max);
+		const next = clampScroll(pos, sb.max, sb.min);
 		if (next === sb.pos) return;
 		scrollPositions.set(i, next);
 		relayout();
@@ -2603,7 +2819,10 @@ const SAMPLE = [
 	canvas.addEventListener('pointermove', (e) => {
 		if (scrollDrag && e.pointerId === scrollDrag.pointerId) {
 			const sb = scrollbarOf(scrollDrag.i);
-			if (sb) scrollTo(scrollDrag.i, scrollPosAtMouse(sb, canvasPoint(e).y, scrollDrag.grab));
+			if (sb) {
+				const p = canvasPoint(e);
+				scrollTo(scrollDrag.i, scrollPosAtMouse(sb, sb.horizontal ? p.x : p.y, scrollDrag.grab));
+			}
 			return;
 		}
 		if (editMode.checked) editMove(e);
@@ -2632,10 +2851,11 @@ const SAMPLE = [
 			else {
 				canvas.setPointerCapture(e.pointerId);
 				if (part === 'thumb' && sb.thumb) {
-					scrollDrag = { i, pointerId: e.pointerId, grab: p.y - sb.thumb.y1 };
+					const grab = sb.horizontal ? p.x - sb.thumb.x1 : p.y - sb.thumb.y1;
+					scrollDrag = { i, pointerId: e.pointerId, grab };
 				} else {
 					scrollDrag = { i, pointerId: e.pointerId, grab: Math.trunc(sb.thumbHeight / 2) };
-					scrollTo(i, scrollPosAtMouse(sb, p.y));
+					scrollTo(i, scrollPosAtMouse(sb, sb.horizontal ? p.x : p.y));
 				}
 			}
 			return;
@@ -2648,6 +2868,7 @@ const SAMPLE = [
 			el?.kind === 'checkbox' ||
 			el?.kind === 'textarea' ||
 			el?.kind === 'textlist' ||
+			el?.kind === 'scrollbar' ||
 			(el?.kind === 'field' && el.editable)
 		) {
 			const curFocus = previewFocus === undefined ? layout.initialFocus : previewFocus;
@@ -2686,7 +2907,7 @@ const SAMPLE = [
 	};
 	canvas.addEventListener('pointerup', release);
 	canvas.addEventListener('pointercancel', release);
-	// GUIEditBox scrolls by the small step, GUITable by 3 half rows
+	// GUIEditBox scrolls by the small step, GUITable by 3 half rows, scroll_container forwards to its scrollbar
 	canvas.addEventListener(
 		'wheel',
 		(e) => {
@@ -2694,11 +2915,19 @@ const SAMPLE = [
 			const p = canvasPoint(e);
 			const i = elementAt(layout, p.x, p.y);
 			const el = i === null ? null : layout.elements[i];
-			const sb = i === null ? null : scrollbarOf(i);
-			if (i === null || !el || !sb) return;
-			const step = el.kind === 'textlist' ? Math.trunc((3 * el.rowHeight) / 2) : sb.smallStep;
-			scrollTo(i, sb.pos + (e.deltaY > 0 ? step : -step));
-			e.preventDefault();
+			const directSb = i === null ? null : scrollbarOf(i);
+			if (i !== null && el && directSb) {
+				const step = el.kind === 'textlist' ? Math.trunc((3 * el.rowHeight) / 2) : directSb.smallStep;
+				scrollTo(i, directSb.pos + (e.deltaY > 0 ? step : -step));
+				e.preventDefault();
+				return;
+			}
+			const barIdx = scrollContainerBarAt(p.x, p.y);
+			const containerSb = barIdx === null ? null : scrollbarOf(barIdx);
+			if (barIdx !== null && containerSb) {
+				scrollTo(barIdx, containerSb.pos + (e.deltaY > 0 ? containerSb.smallStep : -containerSb.smallStep));
+				e.preventDefault();
+			}
 		},
 		{ passive: false },
 	);

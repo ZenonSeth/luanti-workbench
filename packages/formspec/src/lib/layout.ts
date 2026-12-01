@@ -21,11 +21,13 @@ import {
 	isButtonElement,
 	type LabelElement,
 	type PwdfieldElement,
+	type ScrollbarElement,
 	type TextareaElement,
 	type TextlistElement,
 	type VertlabelElement,
 } from './parse';
 import {
+	type ArrowVisibility,
 	layoutScrollbar,
 	type ScrollbarLayout,
 	scrollbarWidth,
@@ -38,7 +40,7 @@ import {
 	TOOLTIP_TEXT,
 } from './skin';
 import { type Align, breakEditText, textOrigin, wrapText } from './text';
-import { isYes } from './tokenize';
+import { atof, isYes } from './tokenize';
 
 const f = Math.fround;
 
@@ -172,6 +174,14 @@ export interface AreaTooltipLayout {
 	fontcolor: Color;
 }
 
+export interface ScrollbarElementLayout {
+	kind: 'scrollbar';
+	element: ScrollbarElement;
+	rect: Rect;
+	clip: Rect;
+	scrollbar: ScrollbarLayout;
+}
+
 /** Draws nothing; `members` are the elements it offsets, container_end excluded */
 export interface ContainerLayout {
 	kind: 'container';
@@ -179,6 +189,8 @@ export interface ContainerLayout {
 	members: number[];
 	/** The clipped area of a scroll_container */
 	area?: Rect;
+	/** Index of the linked scrollbar[] element, if any */
+	scrollbarIndex?: number;
 }
 
 export type ElementLayout =
@@ -190,6 +202,7 @@ export type ElementLayout =
 	| TextlistLayout
 	| CheckboxLayout
 	| AreaTooltipLayout
+	| ScrollbarElementLayout
 	| ContainerLayout;
 
 export interface Layout {
@@ -855,6 +868,7 @@ function resolveInitialFocus(
 			focused = i;
 		else if (el.type === 'textlist' && el.name === targetName) focused = i;
 		else if (el.type === 'checkbox' && el.name === targetName) focused = i;
+		else if (el.type === 'scrollbar' && el.name === targetName) focused = i;
 	}
 	if (focused !== null) return focused;
 
@@ -1007,117 +1021,321 @@ export function layoutFormspec(
 	};
 	const formClip = intersect(form, screenRect);
 	const nameTooltips: Record<string, TooltipSpec> = {};
-	// Clip of the innermost scroll_container around the element being laid out
-	let scrollClip: Rect | null = null;
-	const withScroll = (r: Rect) => (scrollClip ? intersect(r, scrollClip) : r);
-	const clipNow = () => withScroll(formClip);
-	const layoutOne = (el: Element, i: number): ElementLayout | null => {
-		if (isButtonElement(el)) return layoutButton(el, imgsize, form, clipNow());
-		if (el.type === 'label')
-			return layoutLabel(el, imgsize, font, form, clipNow());
-		if (el.type === 'vertlabel')
-			return layoutVertlabel(el, imgsize, font, form, clipNow());
-		if (el.type === 'box')
-			return layoutBox(
-				el,
-				imgsize,
-				form,
-				header.version < 3 ? withScroll(screenRect) : clipNow(),
-			);
-		if (el.type === 'field' || el.type === 'pwdfield')
-			return layoutField(el, imgsize, font, form, clipNow());
-		if (el.type === 'textarea')
-			return layoutTextarea(
-				el,
-				imgsize,
-				font,
-				screen,
-				form,
-				clipNow(),
-				options.scroll?.get(i) ?? 0,
-			);
-		if (el.type === 'textlist')
-			return layoutTextlist(
-				el,
-				imgsize,
-				font,
-				screen,
-				form,
-				clipNow(),
-				options.scroll?.get(i),
-			);
-		if (el.type === 'checkbox')
-			return layoutCheckbox(el, imgsize, font, screen, form, clipNow());
-		if (el.type === 'tooltip') {
-			if (el.mode === 'area')
-				return layoutAreaTooltip(el, imgsize, form, clipNow());
-			nameTooltips[el.name] = {
-				text: el.text,
-				...resolveTooltipColors(el),
-			};
-		}
-		return null;
-	};
+
+	interface ScrollbarOptionsState {
+		min: number;
+		max: number;
+		smallstep: number;
+		largestep: number;
+		thumbsize: number;
+		arrows: ArrowVisibility;
+	}
 
 	const structure = containerStructure(fs.elements);
-	// pos_offset of the engine: containers add up in f32, a stray container_end is ignored
-	let offX = 0;
-	let offY = 0;
-	const offsets: [number, number, Rect | null][] = [];
-	const elements = fs.elements.map((original, i) => {
-		if (original.type === 'container') {
-			offsets.push([offX, offY, scrollClip]);
-			const px = f(offX + f(original.x));
-			const py = f(offY + f(original.y));
-			let area: Rect | undefined;
-			if (original.scroll) {
-				const x = form.x1 + Math.trunc(f(px * imgsize));
-				const y = form.y1 + Math.trunc(f(py * imgsize));
-				area = withScroll(
-					intersect(
-						{
-							x1: x,
-							y1: y,
-							x2: x + Math.trunc(f(f(original.scroll.w) * imgsize)),
-							y2: y + Math.trunc(f(f(original.scroll.h) * imgsize)),
-						},
-						formClip,
-					),
+
+	const runPass = (
+		scrollOffsets: ReadonlyMap<number, { dx: number; dy: number }>,
+		barOverrides: ReadonlyMap<number, ScrollbarLayout>,
+	): (ElementLayout | null)[] => {
+		let scrollClip: Rect | null = null;
+		const withScroll = (r: Rect) => (scrollClip ? intersect(r, scrollClip) : r);
+		const clipNow = () => withScroll(formClip);
+		const sbOpts: ScrollbarOptionsState = {
+			min: 0,
+			max: 1000,
+			smallstep: 10,
+			largestep: 100,
+			thumbsize: 1,
+			arrows: 'default',
+		};
+
+		const layoutOne = (el: Element, i: number): ElementLayout | null => {
+			if (isButtonElement(el))
+				return layoutButton(el, imgsize, form, clipNow());
+			if (el.type === 'label')
+				return layoutLabel(el, imgsize, font, form, clipNow());
+			if (el.type === 'vertlabel')
+				return layoutVertlabel(el, imgsize, font, form, clipNow());
+			if (el.type === 'box')
+				return layoutBox(
+					el,
+					imgsize,
+					form,
+					header.version < 3 ? withScroll(screenRect) : clipNow(),
 				);
-				scrollClip = area;
+			if (el.type === 'field' || el.type === 'pwdfield')
+				return layoutField(el, imgsize, font, form, clipNow());
+			if (el.type === 'textarea')
+				return layoutTextarea(
+					el,
+					imgsize,
+					font,
+					screen,
+					form,
+					clipNow(),
+					options.scroll?.get(i) ?? 0,
+				);
+			if (el.type === 'textlist')
+				return layoutTextlist(
+					el,
+					imgsize,
+					font,
+					screen,
+					form,
+					clipNow(),
+					options.scroll?.get(i),
+				);
+			if (el.type === 'checkbox')
+				return layoutCheckbox(el, imgsize, font, screen, form, clipNow());
+			if (el.type === 'scrollbaroptions') {
+				if (el.min !== undefined) sbOpts.min = el.min;
+				if (el.max !== undefined) sbOpts.max = el.max;
+				if (el.smallstep !== undefined)
+					sbOpts.smallstep = el.smallstep < 0 ? 10 : el.smallstep;
+				if (el.largestep !== undefined)
+					sbOpts.largestep = el.largestep < 0 ? 100 : el.largestep;
+				if (el.thumbsize !== undefined)
+					sbOpts.thumbsize = el.thumbsize <= 0 ? 1 : el.thumbsize;
+				if (el.arrows !== undefined) sbOpts.arrows = el.arrows;
+				return null;
 			}
-			offX = px;
-			offY = py;
-			const end = structure.endOf.get(i) ?? fs.elements.length;
-			const members: number[] = [];
-			for (let m = i + 1; m < end; m++) members.push(m);
-			return {
-				kind: 'container',
-				element: original,
-				members,
-				area,
-			} as ContainerLayout;
-		}
-		if (original.type === 'container_end') {
-			const back = offsets.pop();
-			if (back) [offX, offY, scrollClip] = back;
+			if (el.type === 'scrollbar') {
+				const x = Math.trunc(f(f(el.x) * imgsize));
+				const y = Math.trunc(f(f(el.y) * imgsize));
+				const w = Math.trunc(f(f(el.w) * imgsize));
+				const h = Math.trunc(f(f(el.h) * imgsize));
+				const rect = {
+					x1: form.x1 + x,
+					y1: form.y1 + y,
+					x2: form.x1 + x + w,
+					y2: form.y1 + y + h,
+				};
+				const override = barOverrides.get(i);
+				let scrollbar: ScrollbarLayout;
+				if (override) {
+					scrollbar = override;
+				} else {
+					const horizontal = el.orientation !== 'vertical';
+					const barSize = horizontal ? rect.x2 - rect.x1 : rect.y2 - rect.y1;
+					const pageSize = Math.trunc(
+						(barSize * (sbOpts.max - sbOpts.min + 1)) / sbOpts.thumbsize,
+					);
+					const pos = options.scroll?.get(i) ?? el.value;
+					scrollbar = layoutScrollbar(
+						rect,
+						{
+							min: sbOpts.min,
+							max: sbOpts.max,
+							pageSize,
+							smallStep: sbOpts.smallstep,
+							largeStep: sbOpts.largestep,
+							horizontal,
+							arrows: sbOpts.arrows,
+						},
+						pos,
+					);
+				}
+				return {
+					kind: 'scrollbar',
+					element: el,
+					rect,
+					clip: intersect(rect, clipNow()),
+					scrollbar,
+				};
+			}
+			if (el.type === 'tooltip') {
+				if (el.mode === 'area')
+					return layoutAreaTooltip(el, imgsize, form, clipNow());
+				nameTooltips[el.name] = {
+					text: el.text,
+					...resolveTooltipColors(el),
+				};
+			}
 			return null;
-		}
-		const shifted =
-			(offX !== 0 || offY !== 0) && 'x' in original && 'y' in original;
-		const laid = layoutOne(
-			shifted
-				? {
-						...original,
-						x: f(f(original.x) + offX),
-						y: f(f(original.y) + offY),
+		};
+
+		// pos_offset of the engine: containers add up in f32, a stray container_end is ignored
+		let offX = 0;
+		let offY = 0;
+		const offsets: [number, number, Rect | null][] = [];
+		return fs.elements.map((original, i) => {
+			if (original.type === 'container') {
+				offsets.push([offX, offY, scrollClip]);
+				const px = f(offX + f(original.x));
+				const py = f(offY + f(original.y));
+				let area: Rect | undefined;
+				let sx = 0;
+				let sy = 0;
+				if (original.scroll) {
+					const x = form.x1 + Math.trunc(f(px * imgsize));
+					const y = form.y1 + Math.trunc(f(py * imgsize));
+					area = withScroll(
+						intersect(
+							{
+								x1: x,
+								y1: y,
+								x2: x + Math.trunc(f(f(original.scroll.w) * imgsize)),
+								y2: y + Math.trunc(f(f(original.scroll.h) * imgsize)),
+							},
+							formClip,
+						),
+					);
+					scrollClip = area;
+					const delta = scrollOffsets.get(i);
+					if (delta) {
+						sx = delta.dx;
+						sy = delta.dy;
 					}
-				: original,
-			i,
-		);
-		if (laid && shifted) (laid as { element: Element }).element = original;
-		return laid;
-	});
+				}
+				offX = f(px + sx);
+				offY = f(py + sy);
+				const end = structure.endOf.get(i) ?? fs.elements.length;
+				const members: number[] = [];
+				for (let m = i + 1; m < end; m++) members.push(m);
+				return {
+					kind: 'container',
+					element: original,
+					members,
+					area,
+				} as ContainerLayout;
+			}
+			if (original.type === 'container_end') {
+				const back = offsets.pop();
+				if (back) [offX, offY, scrollClip] = back;
+				return null;
+			}
+			const shifted =
+				(offX !== 0 || offY !== 0) && 'x' in original && 'y' in original;
+			const laid = layoutOne(
+				shifted
+					? {
+							...original,
+							x: f(f(original.x) + offX),
+							y: f(f(original.y) + offY),
+						}
+					: original,
+				i,
+			);
+			if (laid && shifted) (laid as { element: Element }).element = original;
+			return laid;
+		});
+	};
+
+	const emptyOffsets = new Map<number, { dx: number; dy: number }>();
+	const barOverrides = new Map<number, ScrollbarLayout>();
+	let elements = runPass(emptyOffsets, barOverrides);
+
+	// Link scroll_containers to their named scrollbars (first match, as in regenerateGui)
+	const scrollbarByName = new Map<string, number>();
+	for (let i = 0; i < elements.length; i++) {
+		const el = elements[i];
+		if (el?.kind === 'scrollbar' && !scrollbarByName.has(el.element.name)) {
+			scrollbarByName.set(el.element.name, i);
+		}
+	}
+
+	const scrollOffsets = new Map<number, { dx: number; dy: number }>();
+	const containerLinks = new Map<number, number>();
+	for (let i = 0; i < elements.length; i++) {
+		const c = elements[i];
+		if (c?.kind !== 'container' || !c.element.scroll) continue;
+		const sc = c.element.scroll;
+		const barIdx = scrollbarByName.get(sc.scrollbar);
+		if (barIdx === undefined) continue;
+		const bar = elements[barIdx];
+		if (bar?.kind !== 'scrollbar') continue;
+		c.scrollbarIndex = barIdx;
+		containerLinks.set(i, barIdx);
+
+		const factor =
+			sc.factor !== undefined && sc.factor !== '' ? atof(sc.factor) : 0.1;
+		const vertical = sc.orientation === 'vertical';
+		const horizontal = sc.orientation === 'horizontal';
+
+		// GUIScrollContainer::setScrollBar: auto-calculate min/max/pageSize when content padding is set
+		if (
+			sc.padding !== undefined &&
+			sc.padding !== '' &&
+			factor !== 0 &&
+			c.area &&
+			(vertical || horizontal)
+		) {
+			const paddingPx = Math.trunc(f(f(atof(sc.padding)) * imgsize));
+			let maxX2 = 0;
+			let maxY2 = 0;
+			for (const m of c.members) {
+				// Skip elements inside a nested scroll_container (its area bounds them)
+				let p = structure.parent[m];
+				let insideNestedScroll = false;
+				while (p !== i && p >= 0) {
+					const pe = fs.elements[p];
+					if (pe?.type === 'container' && pe.scroll) {
+						insideNestedScroll = true;
+						break;
+					}
+					p = structure.parent[p];
+				}
+				if (insideNestedScroll) continue;
+				const child = elements[m];
+				if (!child) continue;
+				if (child.kind === 'container') {
+					if (child.area) {
+						maxX2 = Math.max(maxX2, child.area.x2);
+						maxY2 = Math.max(maxY2, child.area.y2);
+					}
+				} else if (child.kind === 'label') {
+					for (const b of child.blocks) {
+						maxX2 = Math.max(maxX2, b.rect.x2);
+						maxY2 = Math.max(maxY2, b.rect.y2);
+					}
+				} else {
+					maxX2 = Math.max(maxX2, child.rect.x2);
+					maxY2 = Math.max(maxY2, child.rect.y2);
+				}
+			}
+			const visiblePx = vertical
+				? c.area.y2 - c.area.y1
+				: c.area.x2 - c.area.x1;
+			const totalPx =
+				paddingPx + (vertical ? maxY2 - c.area.y1 : maxX2 - c.area.x1);
+			const hiddenPx = Math.max(0, totalPx - visiblePx);
+			const scrollFactorPx = Math.abs(f(f(factor) * -imgsize));
+			const max = scrollFactorPx > 0 ? Math.ceil(hiddenPx / scrollFactorPx) : 0;
+			const barPx = bar.scrollbar.horizontal
+				? bar.rect.x2 - bar.rect.x1
+				: bar.rect.y2 - bar.rect.y1;
+			const pageSize =
+				visiblePx > 0 ? Math.trunc((totalPx * barPx) / visiblePx) : 0;
+			const pos = options.scroll?.get(barIdx) ?? bar.element.value;
+			const updated = layoutScrollbar(
+				bar.rect,
+				{
+					...bar.scrollbar,
+					min: 0,
+					max,
+					pageSize,
+				},
+				pos,
+			);
+			bar.scrollbar = updated;
+			barOverrides.set(barIdx, updated);
+		}
+
+		const pos = bar.scrollbar.pos;
+		if (pos !== 0 && factor !== 0) {
+			const delta = f(-pos * f(factor));
+			if (vertical) scrollOffsets.set(i, { dx: 0, dy: delta });
+			else if (horizontal) scrollOffsets.set(i, { dx: delta, dy: 0 });
+		}
+	}
+
+	if (scrollOffsets.size > 0) {
+		elements = runPass(scrollOffsets, barOverrides);
+		for (const [cIdx, barIdx] of containerLinks) {
+			const c = elements[cIdx];
+			if (c?.kind === 'container') c.scrollbarIndex = barIdx;
+		}
+	}
 
 	const drawOrder = fs.elements.map((_, i) => i);
 	if (header.version < 3) {
@@ -1166,7 +1384,8 @@ export function elementAt(layout: Layout, x: number, y: number): number | null {
 				el?.kind === 'field' ||
 				el?.kind === 'textarea' ||
 				el?.kind === 'textlist' ||
-				el?.kind === 'checkbox') &&
+				el?.kind === 'checkbox' ||
+				el?.kind === 'scrollbar') &&
 			pointInside(el.clip, x, y)
 		)
 			return i;
@@ -1193,7 +1412,8 @@ export function tooltipAt(
 				el?.kind === 'field' ||
 				el?.kind === 'textarea' ||
 				el?.kind === 'textlist' ||
-				el?.kind === 'checkbox') &&
+				el?.kind === 'checkbox' ||
+				el?.kind === 'scrollbar') &&
 			el.element.name
 		) {
 			const spec = layout.nameTooltips[el.element.name];
@@ -1271,6 +1491,7 @@ export function editBox(layout: Layout, i: number): Rect | null {
 		el.kind === 'textarea' ||
 		el.kind === 'textlist' ||
 		el.kind === 'checkbox' ||
+		el.kind === 'scrollbar' ||
 		el.kind === 'tooltip'
 	)
 		return isEmpty(el.clip) ? null : el.clip;

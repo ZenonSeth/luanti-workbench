@@ -805,4 +805,76 @@ describe('containers in layout', () => {
 		const gap = Math.trunc((must(a).x2 + must(b).x1) / 2);
 		expect(editElementAt(l, gap, must(a).y1 + 1)).toBeNull();
 	});
+
+	it('lays out standalone scrollbars with stateful scrollbaroptions', () => {
+		const src = [
+			'formspec_version[6]',
+			'size[8,6]',
+			'scrollbaroptions[min=10;max=200;thumbsize=20;arrows=hide]',
+			'scrollbar[0,0;0.5,4;vertical;v;50]',
+			'scrollbaroptions[max=50;arrows=show]',
+			'scrollbar[1,0;4,0.5;horizontal;h;30]',
+		].join('');
+		const l = layoutFormspec(parseFormspec(src).formspec, screen(800, 600));
+		const v = l.elements[1];
+		const h = l.elements[3];
+		expect(v?.kind).toBe('scrollbar');
+		expect(h?.kind).toBe('scrollbar');
+		if (v?.kind === 'scrollbar' && h?.kind === 'scrollbar') {
+			expect(v.scrollbar.horizontal).toBe(false);
+			expect(v.scrollbar.min).toBe(10);
+			expect(v.scrollbar.max).toBe(200);
+			expect(v.scrollbar.pos).toBe(50);
+			expect(v.scrollbar.arrows).toBe('hide');
+			expect(v.scrollbar.up).toBeNull();
+			// min=10 carried forward from first scrollbaroptions, max and arrows updated
+			expect(h.scrollbar.horizontal).toBe(true);
+			expect(h.scrollbar.min).toBe(10);
+			expect(h.scrollbar.max).toBe(50);
+			expect(h.scrollbar.pos).toBe(30);
+			expect(h.scrollbar.arrows).toBe('show');
+			expect(h.scrollbar.up).not.toBeNull();
+		}
+	});
+
+	it('scrolls a scroll_container by its linked scrollbar value and factor', () => {
+		const src = [
+			'formspec_version[6]',
+			'size[8,6]',
+			'scroll_container[1,1;3,2;sb;vertical;0.5]',
+			'box[0,0;2,1;#fff]',
+			'scroll_container_end[]',
+			'scrollbar[5,1;0.4,2;vertical;sb;2]',
+		].join('');
+		const l = layoutFormspec(parseFormspec(src).formspec, screen(800, 600));
+		const c = l.elements[0];
+		const box = l.elements[1];
+		expect(c?.kind === 'container' && c.scrollbarIndex).toBe(3);
+		// pos=2, factor=0.5 -> shifted up by 1 formspec unit (1 * imgsize)
+		expect(box?.kind).toBe('box');
+		if (c?.kind === 'container' && box?.kind === 'box') {
+			expect(box.rect.y1).toBe(must(c.area).y1 - l.imgsize);
+		}
+	});
+
+	it('auto-calculates scrollbar min/max/pageSize when scroll_container sets content padding', () => {
+		const src = [
+			'formspec_version[6]',
+			'size[8,6]',
+			'scrollbaroptions[min=5;max=999]',
+			'scrollbar[5,1;0.4,2;vertical;sb;0]',
+			'scroll_container[1,1;3,2;sb;vertical;0.1;0.5]',
+			'box[0,0;2,4;#fff]',
+			'scroll_container_end[]',
+		].join('');
+		const l = layoutFormspec(parseFormspec(src).formspec, screen(800, 600));
+		const bar = l.elements[1];
+		expect(bar?.kind).toBe('scrollbar');
+		if (bar?.kind === 'scrollbar') {
+			// Visible height = 2, content = 4 + 0.5 padding = 4.5 -> hidden = 2.5 units -> max = ceil(2.5 / 0.1) = 25
+			expect(bar.scrollbar.min).toBe(0);
+			expect(bar.scrollbar.max).toBe(25);
+			expect(bar.scrollbar.pageSize).toBeGreaterThan(0);
+		}
+	});
 });

@@ -113,6 +113,20 @@ describe('scroll_container validation', () => {
 			'container: closed by scroll_container_end, not container_end',
 		]);
 	});
+
+	it('validates scrollbar name, orientation, and scrollbaroptions resets', () => {
+		expect(messages('scrollbar[0,0;0.5,3;diagonal;;0]')).toEqual([
+			'scrollbar: element name is empty',
+			'scrollbar: orientation "diagonal" is not vertical or horizontal (treated as horizontal)',
+		]);
+		expect(
+			messages('scrollbaroptions[smallstep=-1;largestep=-5;thumbsize=0]'),
+		).toEqual([
+			'scrollbaroptions: negative smallstep resets to 10',
+			'scrollbaroptions: negative largestep resets to 100',
+			'scrollbaroptions: non-positive thumbsize resets to 1',
+		]);
+	});
 });
 
 describe('diagnosticSeverity and diagnosticSummary', () => {
