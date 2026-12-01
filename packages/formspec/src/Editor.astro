@@ -38,23 +38,13 @@ const vecHeaders = [
 	{ key: 'padding', label: 'padding[]', placeholder: '0.05' },
 ];
 
-const SAMPLE = [
-	'formspec_version[6]',
-	'size[8,6]',
-	'button[0.5,0.5;3,0.8;play;Play]',
-	'button[4.5,0.5;3,0.8;settings;Settings]',
-	'button[0.5,1.6;7,1;wide;A wide button]',
-	'button[0.5,3;1,1;small;X]',
-	'button[2,3;2.5,1;long;A label too long to fit]',
-	'label[5,3.5;Labels: Y is the\nmiddle of line one]',
-	'button_exit[0.5,4.7;7,0.8;quit;Quit]',
-].join('\n');
+const DEFAULT_FORMSPEC = ['formspec_version[6]', 'size[8,6]'].join('\n');
 ---
 
 <ToolLayout
 	title="Formspec Editor"
 	subtitle="Preview formspecs as the Luanti client draws them."
-	breadcrumbs={[{ label: 'Formspecs' }, { label: 'Editor' }]}
+	breadcrumbs={[{ label: 'Formspecs', href: '/formspec' }, { label: 'Editor' }]}
 	mobileTabs={mobileTabs}
 	leftTitle="Form and window"
 	rightTitle="Elements and source"
@@ -1002,7 +992,7 @@ const SAMPLE = [
 				<span class="code-field" id="source-field">
 					<span class="code-backdrop" aria-hidden="true"></span>
 					<textarea id="source" spellcheck="false" autocomplete="off" class="textarea textarea-sm w-full"
-						>{SAMPLE}</textarea
+						>{DEFAULT_FORMSPEC}</textarea
 					>
 				</span>
 			</label>

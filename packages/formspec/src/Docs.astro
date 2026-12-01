@@ -1,0 +1,85 @@
+---
+import ArrowRight from '@lucide/astro/icons/arrow-right';
+import ExternalLink from '@lucide/astro/icons/external-link';
+
+const LUA_API =
+	'https://github.com/luanti-org/luanti/blob/master/doc/lua_api.md';
+
+const sections = [
+	{
+		title: 'Formspec',
+		anchor: 'formspec',
+		description: 'Overview, coordinates, and examples',
+	},
+	{
+		title: 'Elements',
+		anchor: 'elements',
+		description: 'Reference for every formspec element',
+	},
+	{
+		title: 'Formspec version history',
+		anchor: 'formspec-version-history',
+		description: 'Changes across formspec_version[] releases',
+	},
+	{
+		title: 'Styling formspecs',
+		anchor: 'styling-formspecs',
+		description: 'Theme elements with style[] and style_type[]',
+	},
+	{
+		title: 'Markup language',
+		anchor: 'markup-language',
+		description: 'Formatting tags used in hypertext[]',
+	},
+];
+---
+
+<div class="mx-auto max-w-3xl">
+	<h1 class="mb-2 text-3xl font-bold">Formspecs</h1>
+	<p class="text-base-content/80 mb-8 text-lg">
+		Formspecs define menus and dialogs in Luanti using a string of elements like buttons, fields, labels, and inventories.
+	</p>
+
+	<h2 class="mb-3 text-xl font-semibold">From the docs</h2>
+	<ul class="mb-10 grid gap-3 sm:grid-cols-2">
+		{
+			sections.map(({ title, anchor, description }) => (
+				<li>
+					<a
+						href={`${LUA_API}#${anchor}`}
+						target="_blank"
+						rel="noopener"
+						class="card card-border bg-base-100 hover:bg-base-200 h-full transition"
+					>
+						<div class="card-body gap-1 p-4">
+							<span class="flex items-center gap-2 font-semibold">
+								{title}
+								<ExternalLink size={14} aria-hidden="true" class="text-base-content/50" />
+							</span>
+							<span class="text-base-content/70 text-sm">{description}</span>
+						</div>
+					</a>
+				</li>
+			))
+		}
+	</ul>
+
+	<nav aria-label="Next page">
+		<a
+			href="/formspec/editor"
+			class="group border-primary/30 bg-primary/5 hover:border-primary/60 hover:bg-primary/10 rounded-box flex items-center gap-4 border px-5 py-4 transition"
+		>
+			<span class="flex min-w-0 flex-1 flex-col">
+				<span class="text-base-content/60 text-xs tracking-wide uppercase">Next</span>
+				<span class="text-primary text-lg font-semibold">Formspec Editor</span>
+				<span class="text-base-content/70 text-sm">Build and preview formspecs visually.</span>
+			</span>
+			<span
+				class="bg-primary text-primary-content grid size-10 shrink-0 place-items-center rounded-full transition group-hover:translate-x-1"
+				aria-hidden="true"
+			>
+				<ArrowRight size={20} />
+			</span>
+		</a>
+	</nav>
+</div>

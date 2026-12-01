@@ -18,11 +18,15 @@ const tools: {
 	icon: typeof Box;
 	href?: string; //tool link
 	docsHref?: string; //documentation link
+	wip?: boolean;
 }[] = [
 	{
 		name: 'Formspec Editor',
 		description: 'Build and preview formspec GUIs visually.',
 		icon: LayoutTemplate,
+		href: '/formspec/editor',
+		docsHref: '/formspec',
+		wip: true,
 	},
 	{
 		name: 'Noise / Mapgen Visualizer',
@@ -83,7 +87,7 @@ const tools: {
 		<h2 class="mb-4 text-2xl font-semibold">Tools</h2>
 		<ul class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
 			{
-				tools.map(({ name, description, icon: Icon, href, docsHref }) => (
+				tools.map(({ name, description, icon: Icon, href, docsHref, wip }) => (
 					<li class="card card-border bg-base-100 relative transition hover:-translate-y-0.5 hover:shadow-md">
 						<div class="card-body">
 							<div class="bg-primary/10 text-primary rounded-field mb-2 grid size-11 place-items-center">
@@ -102,7 +106,11 @@ const tools: {
 							<div class="card-actions mt-2 items-center justify-end">
 								{href ? (
 									<>
-										<span class="badge badge-primary badge-soft badge-sm mr-auto">Preview</span>
+										{wip ? (
+											<span class="badge badge-warning badge-soft badge-sm mr-auto">WIP</span>
+										) : (
+											<span class="badge badge-primary badge-soft badge-sm mr-auto">Preview</span>
+										)}
 										{docsHref && (
 											<a href={docsHref} class="btn btn-ghost btn-xs relative z-10">
 												<BookOpen size={14} aria-hidden="true" />
